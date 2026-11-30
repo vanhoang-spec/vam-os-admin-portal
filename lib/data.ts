@@ -1215,12 +1215,27 @@ async function getOperationsDataFromRpc(seasonCode: string) {
 import { OPS_RECAPS_SELECT } from "./data-selects";
 export { OPS_RECAPS_SELECT };
 
+/**
+ * RPC `get_operations_dashboard_data` chỉ trả id, họ tên, email của `people`, nên cột
+ * "Mã thành viên" mất mã mới (VAM00043). Bổ sung ở đây thay vì sửa hàm SQL để không phải
+ * áp migration. Chỉ đọc mentee của các cặp trong mùa, không đọc cả bảng.
+ * Đọc lỗi thì giữ nguyên trang (còn mã cũ), chỉ ghi log.
+ */
+async function withMenteeMemberCodes<T extends { people: { data: Person[] }; matches: { data: Match[] } }>(result: T): Promise<T> {
+  const ids = result.matches.data.map((match) => String(match.mentee_person_id ?? "")).filter(Boolean);
+  const { data, error } = await selectInChunks<{ id: string; member_code: string | null }>("people", "id", ids, "id,member_code");
+  if (error) logDataError("people.selectMemberCodes", error);
+  const codes = new Map(data.map((row) => [row.id, row.member_code]));
+  const people = result.people.data.map((person) => ({ ...person, member_code: codes.get(String(person.id)) ?? null }));
+  return { ...result, people: { ...result.people, data: people } };
+}
+
 export async function getOperationsData(
   scope?: ScopeFilter,
   seasonCode = SEASON_CONFIG.CURRENT_OPERATING_SEASON_CODE
 ) {
   const rpcData = scope ? null : await getOperationsDataFromRpc(seasonCode);
-  if (rpcData) return rpcData;
+  if (rpcData) return withMenteeMemberCodes(rpcData);
 
   const [
     seasons,
@@ -1233,7 +1248,7 @@ export async function getOperationsData(
     latestClosedMonth
   ] = await Promise.all([
     getSeasons(scope),
-    getPeople(scope).then((res) => ({ ...res, data: res.data.map((row) => ({ id: row.id, full_name: row.full_name, email_primary: row.email_primary }) as Person) })),
+    getPeople(scope).then((res) => ({ ...res, data: res.data.map((row) => ({ id: row.id, full_name: row.full_name, email_primary: row.email_primary, member_code: row.member_code }) as Person) })),
     getMenteeProfiles(scope).then((res) => ({ ...res, data: res.data.map((row) => ({ id: row.id, person_id: row.person_id, mentee_code: row.mentee_code }) as MenteeProfile) })),
     selectScopedBySeason<Match>("matches", "id,season_id,status,match_type,mentor_person_id,mentee_person_id", scope),
     selectScopedBySeason<MentoringRecap>(
