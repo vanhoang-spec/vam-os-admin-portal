@@ -67,7 +67,8 @@ describe("cột", () => {
       "20261008180000_thu_rut_loi_moi_pv.sql",
       "20261024120000_nhom_thu_mentee_rot_phong_van.sql",
       "20261106120000_email_batch_recipients.sql",
-      "20261120150000_nhom_mentee_chua_recap.sql"
+      "20261120150000_nhom_mentee_chua_recap.sql",
+      "20261130150000_mail_thong_bao_recap.sql"
     ]) {
       const widening = readFileSync(join(ROOT, "supabase", "migrations", file), "utf8");
       // Đối số thứ ba của regexp_replace là một chuỗi SQL, trong đó dấu nháy đơn

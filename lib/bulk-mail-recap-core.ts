@@ -85,6 +85,12 @@ export type RecapRow = {
   postedDate?: string | null;
 };
 
+/** Dòng thuộc đợt quét Facebook đầu (tạo trước 01/12/2026 giờ VN). Nơi gọi tự kiểm nguồn. */
+export function isFirstFacebookScan(row: { createdAt: string | null }): boolean {
+  const created = vietnamDateKey(row.createdAt);
+  return Boolean(created && created < FIRST_SCAN_CUTOFF_DATE);
+}
+
 /**
  * Tháng mà một recap được tính vào: tháng của ngày đăng bài.
  *
@@ -98,10 +104,7 @@ export type RecapRow = {
 export function recapPostedMonth(row: RecapRow): string {
   const posted = String(row.postedDate ?? "").trim();
   if (/^\d{4}-\d{2}-\d{2}/.test(posted)) return posted.slice(0, 7);
-  if (row.capturedBy === FACEBOOK_SCAN_SOURCE) {
-    const created = vietnamDateKey(row.createdAt);
-    if (created && created < FIRST_SCAN_CUTOFF_DATE) return FIRST_SCAN_MONTH;
-  }
+  if (row.capturedBy === FACEBOOK_SCAN_SOURCE && isFirstFacebookScan(row)) return FIRST_SCAN_MONTH;
   const meetingMonth = String(row.meetingMonth ?? "").trim();
   return meetingMonth || String(row.meetingDate ?? "").slice(0, 7);
 }

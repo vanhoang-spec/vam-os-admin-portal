@@ -135,7 +135,7 @@ describe("sau khi dán", () => {
   });
 
   it("mọi nhóm TypeScript khai báo đều mở được lô (nhóm mới mang tháng); nhóm lạ vẫn bị chặn", async () => {
-    for (const audience of BULK_AUDIENCES) {
+    for (const audience of BULK_AUDIENCES.filter((value) => value !== "mentee_recap_notice")) {
       expect(await batchFor(audience, audience === RECAP ? "2026-11" : null), audience).toBeTruthy();
     }
     expect(

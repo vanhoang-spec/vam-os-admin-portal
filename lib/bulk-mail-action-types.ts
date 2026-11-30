@@ -5,6 +5,8 @@
  * `__tests__/use-server-export-contract.test.ts` chỉ cho phép những file đó
  * xuất ra hàm async.
  */
+import type { RecapNoticeStats } from "@/lib/bulk-mail-recap-notice-core";
+
 export type BulkMailActionState = {
   ok: boolean;
   message: string | null;
@@ -29,6 +31,26 @@ export const initialBulkMailActionState: BulkMailActionState = {
   message: null,
   batchId: null,
   problems: []
+};
+
+/** Bản xem trước của mail thông báo recap (VAM00044). */
+export type RecapNoticePreviewState = {
+  ok: boolean;
+  message: string | null;
+  /** Chữ ký (mẫu + khoảng ngày) mà bản này được dựng cho: màn hình đổi ô nào thì bản cũ hết hiệu lực. */
+  signature: string | null;
+  sendable: number;
+  unreachable: string[];
+  stats: RecapNoticeStats | null;
+  rows: Array<{ personId: string; fullName: string; count: number }>;
+  personId: string | null;
+  subject: string;
+  /** Thân thư HTML đúng như nhà cung cấp nhận. */
+  html: string;
+};
+
+export const initialRecapNoticePreviewState: RecapNoticePreviewState = {
+  ok: false, message: null, signature: null, sendable: 0, unreachable: [], stats: null, rows: [], personId: null, subject: "", html: ""
 };
 
 /** Một dòng của bản xem trước danh sách tùy chỉnh. `key` là thứ duy nhất form gửi lại. */

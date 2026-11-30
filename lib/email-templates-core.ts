@@ -125,6 +125,27 @@ export const TEMPLATE_SPECS: Record<TemplateKind, TemplateSpec> = {
         emptyAllowed: true,
         sample: "Anh",
         hint: "Chỉ cho Mentor: nam là 'Anh', nữ là 'Chị'. Mentee, người nhận khác, hoặc mentor chưa ghi giới tính thì để trống và tự bỏ khoảng trắng thừa (\"Kính gửi {{xung_ho}} {{ten_nguoi_nhan}}\" thành \"Kính gửi Nguyễn Văn A\")."
+      },
+      {
+        key: "so_recap",
+        label: "Số recap trong khoảng",
+        required: false,
+        sample: "3",
+        hint: "CHỈ dùng cho mail thông báo recap (nút Gửi Email ở trang Tất cả recap): số recap của mentee trong khoảng ngày đã chọn. Gửi bằng đường khác sẽ bị chặn."
+      },
+      {
+        key: "tu_ngay",
+        label: "Từ ngày (recap)",
+        required: false,
+        sample: "01/11/2026",
+        hint: "CHỈ dùng cho mail thông báo recap: ngày bắt đầu của khoảng tính recap."
+      },
+      {
+        key: "den_ngay",
+        label: "Đến ngày (recap)",
+        required: false,
+        sample: "30/11/2026",
+        hint: "CHỈ dùng cho mail thông báo recap: ngày kết thúc của khoảng tính recap."
       }
     ]
   }

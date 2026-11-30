@@ -10,6 +10,8 @@
 import { normalizeEmailAddress } from "@/lib/email-core";
 import { TEMPLATE_SPECS, type TemplateKind } from "@/lib/email-templates-core";
 import { isRecapMonth } from "@/lib/bulk-mail-recap-core";
+import { RECAP_NOTICE_AUDIENCE, type RecapStats } from "@/lib/bulk-mail-recap-notice-core";
+import { toVietnamDateInput } from "@/lib/event-datetime";
 
 /**
  * Các nhóm nhận thư.
@@ -36,6 +38,7 @@ export const BULK_AUDIENCES = [
   "mentee_invite_withdrawn",
   "mentee_interview_rejected",
   "mentee_no_recap_month",
+  "mentee_recap_notice",
   "event",
   "custom"
 ] as const;
@@ -68,6 +71,7 @@ export const BULK_AUDIENCE_LABELS: Record<BulkAudience, string> = {
   mentee_invite_withdrawn: "Mentee rớt CV sau khi đã nhận thư mời phỏng vấn",
   mentee_interview_rejected: "Mentee không trúng tuyển vòng phỏng vấn (rớt, không phỏng vấn, không chọn ca)",
   mentee_no_recap_month: "Mentee chưa có recap trong tháng",
+  mentee_recap_notice: "Mentee đang tham gia mùa này (thông báo recap)",
   event: "Người đã đăng ký một sự kiện",
   custom: "Danh sách tùy chỉnh"
 };
@@ -266,6 +270,11 @@ export function resolveAudienceChoice(input: {
     return { ok: false, message: "Danh sách tùy chỉnh phải xem trước rồi gửi bằng nút của nó." };
   }
 
+  // Mail thông báo recap mang số liệu từng người, chỉ dựng được ở lệnh riêng (startRecapNoticeAction).
+  if (audience === RECAP_NOTICE_AUDIENCE) {
+    return { ok: false, message: "Mail thông báo recap phải gửi từ trang Tất cả recap." };
+  }
+
   // Nhóm "chưa có recap" mà thiếu tháng thì từ chối, không đoán "tháng này": đoán sai là gửi
   // thư nhắc cho người đã đăng bài của tháng họ đang nghĩ tới.
   if (audience === "mentee_no_recap_month") {
@@ -396,6 +405,8 @@ export type BulkRecipient = {
   ccEmails?: string[];
   /** Thư vẫn đi nhưng thiếu CC lẽ ra phải có — nói ra trước khi bấm gửi, không lặng lẽ bỏ. */
   ccWarning?: string;
+  /** Số liệu recap của lô thông báo recap (VAM00044), chốt lúc mở lô. Nhóm khác không có. */
+  recapStats?: RecapStats;
 };
 
 /**
@@ -434,7 +445,11 @@ export function buildRecipientValues(input: {
     // Mentee được gọi là "Bạn" trong thư; BTC và người tham dự sự kiện không
     // mang giới tính trong lô. Chỉ mentor có xưng hô — còn lại để trống, và ô
     // `emptyAllowed` tự gộp khoảng trắng thừa.
-    xung_ho: input.recipient.role === "mentor" ? formOfAddressForGender(input.recipient.gender) : ""
+    xung_ho: input.recipient.role === "mentor" ? formOfAddressForGender(input.recipient.gender) : "",
+    // Không có số liệu thì để trống để `renderTemplate` CHẶN lá thư; không bao giờ suy ra 0.
+    so_recap: input.recipient.recapStats ? String(input.recipient.recapStats.count) : "",
+    tu_ngay: input.recipient.recapStats ? toVietnamDateInput(input.recipient.recapStats.from) : "",
+    den_ngay: input.recipient.recapStats ? toVietnamDateInput(input.recipient.recapStats.to) : ""
   };
 
   const values: Record<string, string> = {};
@@ -506,7 +521,8 @@ export function partitionRecipients(rows: BulkRecipient[]): RecipientPartition {
       ...(row.memberCode ? { memberCode: row.memberCode } : {}),
       ...(row.gender ? { gender: row.gender } : {}),
       ...(ccEmails.length ? { ccEmails } : {}),
-      ...(row.ccWarning ? { ccWarning: row.ccWarning } : {})
+      ...(row.ccWarning ? { ccWarning: row.ccWarning } : {}),
+      ...(row.recapStats ? { recapStats: row.recapStats } : {})
     });
   }
 
