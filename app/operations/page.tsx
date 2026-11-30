@@ -363,6 +363,8 @@ export default async function OperationsPage(props: { searchParams?: Promise<{ m
       return bMonths - aMonths || String(a.mentee_name ?? "").localeCompare(String(b.mentee_name ?? ""), "vi");
     });
 
+  const seasonParam = Array.isArray(searchParams?.season) ? searchParams?.season[0] : searchParams?.season;
+  const allRecapsHref = `/operations/recaps${seasonParam ? `?season=${encodeURIComponent(seasonParam)}` : ""}`;
   const recentRecapRows: RecentRecapRow[] = selectedRecaps
     .map((recap) => ({
       ...recap,
@@ -567,7 +569,12 @@ export default async function OperationsPage(props: { searchParams?: Promise<{ m
       </section>
 
       <section className="mt-6">
-        <h2 className="mb-3 text-lg font-semibold text-vam-ink">Recap gần đây trong tháng</h2>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold text-vam-ink">Recap gần đây trong tháng</h2>
+          <Link href={allRecapsHref} className="inline-flex rounded-md border border-vam-line px-2.5 py-1 text-xs font-medium text-vam-green hover:bg-vam-mint">
+            Xem tất cả
+          </Link>
+        </div>
         <ProgressiveTable
           search
           rows={recentRecapRows}
