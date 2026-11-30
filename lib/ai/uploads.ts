@@ -173,3 +173,29 @@ export async function readEmailListXlsx(formData: FormData, field: string): Prom
   }
   return { ok: true, name: read.name, table: read.text };
 }
+
+/**
+ * File recap hàng loạt (Tạo recap › Tải lên file, VAM00042): cùng khuôn đọc với danh sách email —
+ * đúng MỘT file .xlsx, tối đa 2MB, nhận diện bằng byte đầu, đọc thành bảng CHỮ ở sheet đầu, không
+ * lưu byte. Tách hàm vì lời báo lỗi khác (không nói "email"), không phải vì đường đọc khác.
+ */
+export async function readRecapListXlsx(formData: FormData, field: string): Promise<EmailListUpload> {
+  const entries = formData.getAll(field).filter((value): value is File => value instanceof File && value.size > 0);
+  if (entries.length !== 1) return { ok: false, message: "Chọn đúng một file Excel (.xlsx)." };
+  const file = entries[0];
+  if (uploadExtension(file.name) !== "xlsx") {
+    return { ok: false, message: `${displayUploadName(file.name)} (chỉ nhận file Excel .xlsx — tải file mẫu rồi điền vào)` };
+  }
+  const read = await readVerifiedUpload(file, {
+    format: "table",
+    maxChars: MAX_EMAIL_LIST_TABLE_CHARS,
+    maxBytes: MAX_EMAIL_LIST_FILE_BYTES,
+    onlyMime: AI_UPLOAD_KINDS.xlsx
+  });
+  if (!read.ok) {
+    const label = EMAIL_LIST_REJECT_LABELS[read.reason] ?? AI_UPLOAD_REJECT_LABELS[read.reason];
+    return { ok: false, message: `${displayUploadName(file.name)} (${label})` };
+  }
+  if (read.truncated) return { ok: false, message: `${read.name} (quá nhiều dữ liệu — tách thành nhiều file nhỏ hơn)` };
+  return { ok: true, name: read.name, table: read.text };
+}
