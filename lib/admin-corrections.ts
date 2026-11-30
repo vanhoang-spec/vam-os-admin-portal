@@ -1,5 +1,7 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+
 import { getCurrentAdminUser } from "@/lib/admin-auth";
 import { canManageWorkflow } from "@/lib/auth-constants";
 import { canOperateAnyScope, canOperateSeason, getAdminScopeContext, getScopeFilter } from "@/lib/program-scope";
@@ -8,6 +10,16 @@ import { SEASON_CONFIG } from "@/lib/season-config";
 import { compareNewest, newestFirst } from "@/lib/list-order";
 import type { JsonRecord, MentoringRecap, Person, Season } from "@/lib/types";
 import { normalizeMeetingType } from "./normalizers";
+import {
+  evaluateRecapUpload,
+  parseRecapUploadTable,
+  recapTableFingerprint,
+  selectRowsToInsert,
+  type KeepDecision,
+  type RecapUploadContext,
+  type RecapUploadPreview,
+  type RecapUploadRow
+} from "@/lib/recap-upload-core";
 
 export type AdminWorkflowStatus = "open" | "in_progress" | "resolved" | "dropped" | "no_response";
 export type AdminWorkflowType =
@@ -633,4 +645,233 @@ export async function softDeleteRecap(input: { id: unknown; reason?: unknown }):
   });
   await writeAdminAudit(client, { actionType: "soft_delete_recap", beforeData: before, afterData: after });
   return { ok: true, message: "Đã soft delete recap." };
+}
+
+// ---------------------------------------------------------------------------
+// VAM00042 — upload recap hàng loạt bằng Excel
+// ---------------------------------------------------------------------------
+
+export type RecapUploadOutcome =
+  | { ok: false; message: string }
+  | { ok: true; seasonCode: string; preview: RecapUploadPreview; fingerprint: string };
+
+export type RecapUploadCommit =
+  | { ok: false; message: string; preview?: RecapUploadPreview; fingerprint?: string }
+  | { ok: true; message: string; inserted: number; skipped: number; invalid: number };
+
+const RECAP_COLUMNS_MISSING =
+  "Database chưa có cột posted_date / post_content của mentoring_recaps (migration VAM00042 chưa chạy). Chưa ghi dòng nào — báo kỹ thuật dán migration rồi thử lại.";
+
+/** Đọc mọi dòng khớp một bộ lọc, theo trang 1000, thứ tự cố định theo id (đọc trang không thứ tự là lặp/sót dòng). */
+async function selectPaged(client: any, table: string, columns: string, apply: (query: any) => any): Promise<{ data: JsonRecord[]; error: string | null }> {
+  const out: JsonRecord[] = [];
+  const step = 1000;
+  for (let from = 0; ; from += step) {
+    const { data, error } = await apply(client.from(table).select(columns)).order("id", { ascending: true }).range(from, from + step - 1);
+    if (error) {
+      log(`${table} select failed`, error);
+      return { data: out, error: error.message as string };
+    }
+    out.push(...((data ?? []) as JsonRecord[]));
+    if (!data || data.length < step) break;
+  }
+  return { data: out, error: null };
+}
+
+function chunks<T>(items: T[], size = 200): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+async function loadRecapUploadContext(client: any, seasonId: string, rows: RecapUploadRow[]): Promise<{ context: RecapUploadContext | null; error: string | null }> {
+  const matches = await selectPaged(client, "matches", "id,mentor_person_id,mentee_person_id,status", (q) => q.eq("season_id", seasonId));
+  if (matches.error) return { context: null, error: matches.error };
+  const recaps = await selectPaged(client, "mentoring_recaps", "id,match_id,mentor_person_id,mentee_person_id,meeting_date,posted_date,recap_url", (q) => q.eq("season_id", seasonId));
+  if (recaps.error) return { context: null, error: recaps.error };
+
+  const codes = Array.from(new Set(rows.flatMap((row) => {
+    const code = row.menteeCode.trim();
+    return code ? [code, code.toUpperCase()] : [];
+  })));
+  const personIds = new Set<string>();
+  for (const match of matches.data) {
+    if (match.mentor_person_id) personIds.add(String(match.mentor_person_id));
+    if (match.mentee_person_id) personIds.add(String(match.mentee_person_id));
+  }
+  const people: JsonRecord[] = [];
+  const legacy: JsonRecord[] = [];
+  for (const part of chunks(codes)) {
+    const byCode = await client.from("people").select("id,full_name,member_code").in("member_code", part);
+    if (byCode.error) return { context: null, error: byCode.error.message };
+    people.push(...(byCode.data ?? []));
+    const byLegacy = await client.from("mentee_profiles").select("person_id,mentee_code").in("mentee_code", part);
+    if (byLegacy.error) return { context: null, error: byLegacy.error.message };
+    legacy.push(...(byLegacy.data ?? []));
+  }
+  for (const part of chunks(Array.from(personIds))) {
+    const byId = await client.from("people").select("id,full_name,member_code").in("id", part);
+    if (byId.error) return { context: null, error: byId.error.message };
+    people.push(...(byId.data ?? []));
+  }
+  const text = (value: unknown) => (value === null || value === undefined ? null : String(value));
+  return {
+    error: null,
+    context: {
+      matches: matches.data.map((m) => ({ id: String(m.id), mentorPersonId: text(m.mentor_person_id), menteePersonId: text(m.mentee_person_id), status: text(m.status) })),
+      people: Array.from(new Map(people.map((p) => [String(p.id), { id: String(p.id), fullName: text(p.full_name), memberCode: text(p.member_code) }])).values()),
+      legacyMenteeCodes: legacy.filter((l) => l.person_id && l.mentee_code).map((l) => ({ code: String(l.mentee_code), personId: String(l.person_id) })),
+      existingRecaps: recaps.data.map((r) => ({
+        id: String(r.id),
+        matchId: text(r.match_id),
+        mentorPersonId: text(r.mentor_person_id),
+        menteePersonId: text(r.mentee_person_id),
+        meetingDate: text(r.meeting_date)?.slice(0, 10) ?? null,
+        postedDate: text(r.posted_date)?.slice(0, 10) ?? null,
+        recapUrl: text(r.recap_url)
+      }))
+    }
+  };
+}
+
+/**
+ * Id của dòng suy từ mã phiên xem trước + số dòng: hai lần xác nhận chạy SONG SONG cùng qua được phép kiểm trùng,
+ * nhưng khoá chính chặn lần thứ hai. Xem trước lại thì có mã mới, nên người dùng vẫn chủ động giữ bài trùng được.
+ */
+function recapUploadId(token: string, excelRow: number) {
+  const hex = createHash("sha256").update(`${token}:${excelRow}`).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * Xem trước file recap: quyền như nhập từng bài (workflow admin + operations của ĐÚNG mùa chọn),
+ * fail-closed. Không ghi gì. Cột mới chưa có → báo lỗi ngay ở bước này, trước khi người dùng chọn.
+ */
+async function evaluateUploadedRecaps(seasonCodeInput: unknown, table: string): Promise<
+  | { ok: false; message: string }
+  | { ok: true; client: any; admin: Awaited<ReturnType<typeof getCurrentAdminUser>>; season: { id: string; code: string }; preview: RecapUploadPreview; fingerprint: string }
+> {
+  const access = await requireWorkflowAdmin();
+  if (!access.ok) return { ok: false, message: access.message };
+  const { client, error } = clientResult();
+  if (!client) return { ok: false, message: error ?? SAFE_ERROR };
+  const seasonCode = clean(seasonCodeInput);
+  if (!seasonCode) return { ok: false, message: "Chọn mùa trước khi tải file." };
+  const { data: season, error: seasonError } = await client.from("seasons").select("id,code").eq("code", seasonCode).maybeSingle();
+  if (seasonError) return { ok: false, message: `${SAFE_ERROR} (${seasonError.message})` };
+  if (!season?.id) return { ok: false, message: `Không tìm thấy mùa ${seasonCode}.` };
+  const seasonAccess = await requireOperationsForSeason(season.id as string);
+  if (!seasonAccess.ok) return { ok: false, message: seasonAccess.message };
+
+  const columns = await client.from("mentoring_recaps").select("id,posted_date,post_content").limit(1);
+  if (columns.error) {
+    log("recap upload column check failed", columns.error);
+    return { ok: false, message: RECAP_COLUMNS_MISSING };
+  }
+
+  const parsed = parseRecapUploadTable(table);
+  if (!parsed.ok) return { ok: false, message: parsed.message };
+  if (!parsed.rows.length) return { ok: false, message: "File không có dòng recap nào dưới dòng tiêu đề." };
+  const loaded = await loadRecapUploadContext(client, season.id as string, parsed.rows);
+  if (!loaded.context) return { ok: false, message: `${SAFE_ERROR} (${loaded.error})` };
+  return {
+    ok: true,
+    client,
+    admin: access.admin,
+    season: { id: String(season.id), code: String(season.code ?? seasonCode) },
+    preview: evaluateRecapUpload(parsed.rows, loaded.context),
+    fingerprint: recapTableFingerprint(`${season.id}\n${table}`)
+  };
+}
+
+export async function previewRecapUpload(seasonCode: unknown, table: string): Promise<RecapUploadOutcome> {
+  const result = await evaluateUploadedRecaps(seasonCode, table);
+  if (!result.ok) return result;
+  return { ok: true, seasonCode: result.season.code, preview: result.preview, fingerprint: result.fingerprint };
+}
+
+/**
+ * Ghi các dòng đã xác nhận. Máy chủ đọc lại file, tính lại toàn bộ bản xem trước rồi mới chọn dòng
+ * (selectRowsToInsert); trình duyệt chỉ gửi số dòng muốn giữ. Một lệnh insert cho cả lô: hoặc ghi
+ * hết, hoặc không dòng nào.
+ */
+export async function commitRecapUpload(input: { seasonCode: unknown; table: string; fingerprint: unknown; previewToken: unknown; keep: KeepDecision[]; fileName: string }): Promise<RecapUploadCommit> {
+  const result = await evaluateUploadedRecaps(input.seasonCode, input.table);
+  if (!result.ok) return result;
+  if (String(input.fingerprint ?? "") !== result.fingerprint) {
+    return {
+      ok: false,
+      message: "File đã đổi so với lúc xem trước. Xem lại bản xem trước bên dưới rồi bấm xác nhận lần nữa.",
+      preview: result.preview,
+      fingerprint: result.fingerprint
+    };
+  }
+  const token = String(input.previewToken ?? "");
+  if (!/^[0-9a-f-]{36}$/.test(token)) return { ok: false, message: "Thiếu mã phiên xem trước. Bấm Xem trước lại." };
+  const { insert, skipped } = selectRowsToInsert(result.preview, input.keep);
+  const invalid = result.preview.invalidCount;
+  if (!insert.length) {
+    return { ok: true, message: `Không có dòng nào để ghi (${skipped.length} dòng nghi trùng đã bỏ, ${invalid} dòng lỗi).`, inserted: 0, skipped: skipped.length, invalid };
+  }
+
+  const capturedBy = result.admin?.email ?? "admin";
+  const payload = insert.map((row) => {
+    const record = row.record!;
+    const notes = [`Tải lên từ file ${input.fileName}, dòng ${row.excelRow}.`, ...row.warnings];
+    return {
+      id: recapUploadId(token, row.excelRow),
+      season_id: result.season.id,
+      match_id: record.matchId,
+      mentor_person_id: record.mentorPersonId,
+      mentee_person_id: record.menteePersonId,
+      // File không có ngày gặp: ngày gặp = ngày đăng (quyết định VAM00042).
+      meeting_date: record.postedDate,
+      meeting_month: record.postedDate.slice(0, 7),
+      posted_date: record.postedDate,
+      post_content: record.content,
+      recap_url: record.link,
+      recap_source: "admin_input",
+      recap_note: null,
+      meeting_type: record.meetingType,
+      captured_by: capturedBy,
+      issue_flag: false,
+      status: record.status,
+      admin_notes: notes.join("\n")
+    };
+  });
+
+  const { data, error: insertError } = await result.client.from("mentoring_recaps").insert(payload).select("id");
+  if (insertError) {
+    log("recap upload insert failed", insertError);
+    if (insertError.code === "23505") return { ok: false, message: "Bản xem trước này đã được ghi rồi. Lần bấm này không ghi thêm dòng nào." };
+    if (/posted_date|post_content/.test(String(insertError.message ?? ""))) return { ok: false, message: RECAP_COLUMNS_MISSING };
+    return { ok: false, message: `${SAFE_ERROR} (${insertError.message}). Chưa ghi dòng nào.` };
+  }
+  const ids = ((data ?? []) as JsonRecord[]).map((row) => String(row.id));
+  const correctedBy = result.admin?.full_name ? `${result.admin.full_name} <${result.admin.email}>` : capturedBy;
+  const { error: logError } = await result.client.from("activity_correction_log").insert(
+    ids.map((id, index) => ({
+      target_table: "mentoring_recaps",
+      target_id: id,
+      correction_type: "manual_review",
+      field_name: "insert",
+      old_value: null,
+      new_value: JSON.stringify(payload[index] ?? null),
+      reason: `Recap tải lên hàng loạt từ file ${input.fileName}`,
+      corrected_by: correctedBy
+    }))
+  );
+  if (logError) log("activity_correction_log bulk insert failed", logError);
+  await writeAdminAudit(result.client, {
+    actionType: "add_manual_recap",
+    afterData: { recap_ids: ids },
+    details: { bulk_upload: true, file: input.fileName, season: result.season.code, inserted: ids.length, skipped: skipped.length, invalid }
+  });
+  return {
+    ok: true,
+    message: `Đã ghi ${ids.length} recap. Bỏ ${skipped.length} dòng nghi trùng, loại ${invalid} dòng lỗi.`,
+    inserted: ids.length,
+    skipped: skipped.length,
+    invalid
+  };
 }

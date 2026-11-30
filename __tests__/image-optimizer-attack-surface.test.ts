@@ -285,6 +285,8 @@ describe("3. no same-origin path can serve attacker-controlled image bytes", () 
       "app/operations/mail/mail-attachments.tsx",
       // Mail › images inside a designed body (VAM00038) — browser-only bytes, pinned in section 3f.
       "app/operations/mail/mail-rich-editor.tsx",
+      // Tạo recap › tải lên nhiều recap bằng Excel (VAM00042) — pinned in 3b.
+      "app/recaps/create/recap-upload.tsx",
       // Báo lỗi screenshots — browser-only bytes, pinned in section 3c.
       "components/bao-loi/chon-anh.tsx"
     ]);
@@ -381,6 +383,20 @@ describe("3b. AI tool uploads never reach an image decoder", () => {
     const extractor = readFileSync(join(repoRoot, "lib/ai/extract-text.ts"), "utf8");
     // Table mode reads only the worksheet XML and shared strings — never xl/media or drawings.
     expect(extractor).not.toMatch(/xl\/media|drawings|\.asUint8Array\(|\.asNodeBuffer\(|\.asArrayBuffer\(/);
+  });
+
+  it("the recap upload input accepts only .xlsx and its action reads bytes only through readRecapListXlsx", () => {
+    const input = readFileSync(join(repoRoot, "app/recaps/create/recap-upload.tsx"), "utf8");
+    expect(input).toContain('accept=".xlsx"');
+    expect(input.match(/accept=/g)).toHaveLength(1);
+    const action = readFileSync(join(repoRoot, "app/actions/recap-upload.ts"), "utf8");
+    expect(action).toContain("readRecapListXlsx(formData, RECAP_FILE_FIELD)");
+    expect(action).not.toMatch(/arrayBuffer\(\)|\.stream\(\)|Buffer\.from\(/);
+    const uploads = readFileSync(join(repoRoot, "lib/ai/uploads.ts"), "utf8");
+    const reader = uploads.slice(uploads.indexOf("export async function readRecapListXlsx"));
+    expect(reader).toMatch(
+      /readVerifiedUpload\(file, \{\s*format: "table",[\s\S]*?maxBytes: MAX_EMAIL_LIST_FILE_BYTES,\s*onlyMime: AI_UPLOAD_KINDS\.xlsx/
+    );
   });
 
   it("the HTML mode never reads embedded images, and the Handbook filter allows no <img>", async () => {
