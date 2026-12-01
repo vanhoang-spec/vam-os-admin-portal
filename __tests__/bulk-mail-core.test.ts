@@ -153,7 +153,7 @@ describe("buildRecipientValues", () => {
     // (VAM00024), nên ô nào trống ở đây là ô quên chỗ lấy dữ liệu.
     const values = buildRecipientValues({
       kind: "general_announcement",
-      recipient: person({ role: "mentor", memberCode: "UEHR0012", gender: "female" }),
+      recipient: person({ role: "mentor", memberCode: "UEHR0012", gender: "female", recapStats: { count: 0, from: "2026-11-01", to: "2026-11-30" } }),
       seasonCode: "UEHM-S12"
     });
     for (const placeholder of TEMPLATE_SPECS.general_announcement.placeholders) {
@@ -193,7 +193,7 @@ describe("buildRecipientValues", () => {
       body: spec.placeholders.map((row) => `{{${row.key}}}`).join(" "),
       values: buildRecipientValues({
         kind: "general_announcement",
-        recipient: person(),
+        recipient: person({ recapStats: { count: 0, from: "2026-11-01", to: "2026-11-30" } }),
         seasonCode: "UEHM-S12"
       })
     });

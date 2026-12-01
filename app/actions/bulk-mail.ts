@@ -5,12 +5,20 @@ import { getCurrentAdminUser } from "@/lib/admin-auth";
 import {
   BULK_AUDIENCE_LABELS,
   RECIPIENT_ROLE_WORDS,
+  buildRecipientValues,
   confirmBulkSend,
   describeRunResult,
   resolveAudienceChoice
 } from "@/lib/bulk-mail-core";
 import { readCustomListSpec, recipientKey, selectCustomRecipients } from "@/lib/bulk-mail-custom-core";
 import { RECAP_AUDIENCE, countCcMentors } from "@/lib/bulk-mail-recap-core";
+import {
+  RECAP_NOTICE_AUDIENCE,
+  RECAP_STATS_ELSEWHERE_MESSAGE,
+  parseRecapRange,
+  recapNoticeTemplateProblem,
+  templateUsesRecapStats
+} from "@/lib/bulk-mail-recap-notice-core";
 import {
   EXTERNAL_CONFIRM_FIELD,
   EXTERNAL_FILE_FIELD,
@@ -30,8 +38,10 @@ import {
   createCustomEmailBatch,
   createEmailBatch,
   createNoRecapEmailBatch,
+  createRecapNoticeEmailBatch,
   listBulkRecipients,
   listEmailBatches,
+  listRecapNoticeRecipients,
   runEmailBatch,
   searchCustomListPeople
 } from "@/lib/bulk-mail";
@@ -39,14 +49,18 @@ import {
   initialCustomListPreviewState,
   initialCustomListSearchState,
   initialExternalFileState,
+  initialRecapNoticePreviewState,
   type BulkMailActionState,
   type CustomListPreviewState,
   type CustomListSearchState,
-  type ExternalFileState
+  type ExternalFileState,
+  type RecapNoticePreviewState
 } from "@/lib/bulk-mail-action-types";
 import { getEmailTemplate, getMailSeason } from "@/lib/email-templates";
 import { renderTemplate, renderTemplateHtml, sampleValues } from "@/lib/email-templates-core";
-import { locHtmlThu } from "@/lib/mail-soan-thao-core";
+import { dungThanThuHtml, laMauThietKe, locHtmlThu } from "@/lib/mail-soan-thao-core";
+import { normalizeEmailAddress, textToHtmlEmail } from "@/lib/email-core";
+import { toVietnamDateInput } from "@/lib/event-datetime";
 import { sendTemplatedEmail } from "@/lib/email";
 import { canSendBulkEmail } from "@/lib/permissions";
 import { MAIL_DINH_KEM_FIELD, docTepTuForm, type TepDaKiem, type TepKhaiBao } from "@/lib/mail-dinh-kem-core";
@@ -134,6 +148,7 @@ async function approvedTemplate(
 function refresh() {
   revalidatePath("/operations/mail");
   revalidatePath("/operations/emails");
+  revalidatePath("/operations/recaps/gui-email");
 }
 
 /**
@@ -310,6 +325,7 @@ export async function startBulkSendAction(
     const template = await approvedTemplate(templateId, auth.seasonId);
     if (!template.ok) return template.state;
     const row = template.row;
+    if (templateUsesRecapStats(row)) return fail(RECAP_STATS_ELSEWHERE_MESSAGE);
 
     // Tham số của nhóm `event` chỉ đi kèm khi nhóm là `event`. Nhóm khác nhận
     // đúng hai trường như trước, để không lô nào mang một sự kiện nó không dùng.
@@ -604,6 +620,7 @@ export async function startCustomBulkSendAction(
     const template = await approvedTemplate(templateId, auth.seasonId);
     if (!template.ok) return template.state;
     const row = template.row;
+    if (templateUsesRecapStats(row)) return fail(RECAP_STATS_ELSEWHERE_MESSAGE);
 
     // Email ngoài VAM (VAM00027) đọc lại từ chữ form mang theo, bằng đúng bộ đọc của bước xem
     // trước; mọi khoá `external:` gửi lên phải nằm trong danh sách đọc lại đó.
@@ -728,5 +745,206 @@ export async function readExternalEmailFileAction(
   } catch (error) {
     console.error("[readExternalEmailFileAction]", error);
     return failFile("Lỗi hệ thống. Vui lòng thử lại.");
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Mail thông báo recap (VAM00044) — cùng cổng `authorize()`, cùng đường lô với mọi lượt gửi khác
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Kiểm lại toàn bộ ô của form rồi dựng danh sách + số liệu; dùng chung cho xem trước, gửi thử, gửi. */
+async function prepareRecapNotice(formData: FormData) {
+  const auth = await authorize();
+  if (!auth.ok) return { ok: false as const, message: auth.state.message ?? "Không có quyền." };
+  // Mẫu thư, lô và "Gửi tiếp" đều thuộc mùa của màn hình Mail. Form đang xem mùa khác thì từ chối,
+  // không lặng lẽ đổi sang mùa Mail: người bấm đang nhìn danh sách của một mùa khác.
+  if (String(formData.get("season_id") ?? "").trim() !== auth.seasonId) {
+    return { ok: false as const, message: `Chỉ gửi được cho mùa đang vận hành (${auth.seasonCode}).` };
+  }
+  const parsed = parseRecapRange(formData.get("from"), formData.get("to"));
+  if (!parsed.ok) return { ok: false as const, message: parsed.message };
+
+  const templateId = String(formData.get("template_id") ?? "").trim();
+  if (!templateId) return { ok: false as const, message: "Chưa chọn mẫu thư." };
+  const { row, error } = await getEmailTemplate(templateId);
+  if (error) return { ok: false as const, message: error };
+  if (!row) return { ok: false as const, message: "Không tìm thấy mẫu thư." };
+  if (row.seasonId !== auth.seasonId) return { ok: false as const, message: "Mẫu thư này thuộc mùa khác." };
+  const problem = recapNoticeTemplateProblem(row);
+  if (problem) return { ok: false as const, message: problem };
+
+  const list = await listRecapNoticeRecipients({ seasonId: auth.seasonId, range: parsed.range });
+  if (list.error || !list.stats) return { ok: false as const, message: list.error ?? "Không dựng được danh sách người nhận." };
+  return { ok: true as const, auth, range: parsed.range, row, partition: list.partition, stats: list.stats };
+}
+
+type RecapNoticeTemplate = NonNullable<Awaited<ReturnType<typeof getEmailTemplate>>["row"]>;
+
+/** Điền mẫu đúng như `runEmailBatch` điền cho một người nhận. */
+function fillTemplate(row: RecapNoticeTemplate, values: Record<string, string>) {
+  const text = renderTemplate({ kind: row.kind, subject: row.subject, body: row.body, values });
+  if (!text.ok) return { ok: false as const, message: text.message };
+  const html = laMauThietKe(row.bodyHtml) ? renderTemplateHtml({ kind: row.kind, html: locHtmlThu(row.bodyHtml), values }) : null;
+  if (html && !html.ok) return { ok: false as const, message: html.message };
+  return { ok: true as const, subject: text.subject, body: text.body, html: html?.ok ? html.html : null };
+}
+
+export async function previewRecapNoticeAction(
+  _previousState: RecapNoticePreviewState,
+  formData: FormData
+): Promise<RecapNoticePreviewState> {
+  const failNotice = (message: string): RecapNoticePreviewState => ({ ...initialRecapNoticePreviewState, message });
+  try {
+    const ready = await prepareRecapNotice(formData);
+    if (!ready.ok) return failNotice(ready.message);
+    const { sendable, unreachable } = ready.partition;
+    if (!sendable.length) return failNotice("Mùa này chưa có mentee nào nhận được thư.");
+    const wanted = String(formData.get("person_id") ?? "").trim();
+    const person = wanted ? sendable.find((item) => item.personId === wanted) : sendable[0];
+    if (!person) return failNotice("Mentee chọn xem trước không có trong danh sách nhận thư.");
+
+    const filled = fillTemplate(
+      ready.row,
+      buildRecipientValues({ kind: ready.row.kind, recipient: person, seasonCode: ready.auth.seasonCode })
+    );
+    if (!filled.ok) return failNotice(filled.message);
+    return {
+      ok: true,
+      message: null,
+      signature: [ready.row.id, toVietnamDateInput(ready.range.from), toVietnamDateInput(ready.range.to)].join("|"),
+      sendable: sendable.length,
+      unreachable: unreachable.map((item) => `${item.fullName}: ${item.reason}`),
+      stats: ready.stats,
+      rows: sendable.map((item) => ({ personId: item.personId, fullName: item.fullName, count: item.recapStats?.count ?? 0 })),
+      personId: person.personId,
+      subject: filled.subject,
+      html: filled.html ? dungThanThuHtml(filled.html) : textToHtmlEmail(filled.body)
+    };
+  } catch (error) {
+    console.error("[previewRecapNoticeAction]", error);
+    return failNotice("Lỗi hệ thống. Vui lòng thử lại.");
+  }
+}
+
+/**
+ * Gửi thử tới chính người bấm. Không mở lô, không ghi gì ngoài dòng sổ thư của lá thử (như mọi bản thử).
+ * Người bấm là mentee trong mùa thì lá thử mang số liệu thật của họ; không thì dữ liệu mẫu — không
+ * bao giờ mượn dữ liệu của một mentee khác.
+ */
+export async function sendTestRecapNoticeAction(
+  _previousState: BulkMailActionState,
+  formData: FormData
+): Promise<BulkMailActionState> {
+  try {
+    const ready = await prepareRecapNotice(formData);
+    if (!ready.ok) return fail(ready.message);
+    const adminEmail = normalizeEmailAddress(ready.auth.adminEmail);
+    if (!adminEmail) return fail("Tài khoản của bạn chưa có địa chỉ email để nhận bản thử.");
+
+    const files = await attachmentsFromForm(formData, ready.auth);
+    if (!files.ok) return files.state;
+
+    const self = ready.partition.sendable.find((item) => item.email === adminEmail);
+    const values = self
+      ? buildRecipientValues({ kind: ready.row.kind, recipient: self, seasonCode: ready.auth.seasonCode })
+      : {
+          ...sampleValues(ready.row.kind),
+          mua: ready.auth.seasonCode,
+          tu_ngay: toVietnamDateInput(ready.range.from),
+          den_ngay: toVietnamDateInput(ready.range.to)
+        };
+    const filled = fillTemplate(ready.row, values);
+    if (!filled.ok) return fail(filled.message);
+
+    const linked = files.files.length ? await dinhKemChoThuThu(files.files) : null;
+    if (linked && !linked.ok) return fail(linked.message);
+
+    const result = await sendTemplatedEmail({
+      kind: ready.row.kind,
+      toEmail: adminEmail,
+      subject: `[THỬ] ${filled.subject}`,
+      body: filled.body,
+      ...(filled.html ? { html: filled.html } : {}),
+      ...(linked?.attachments.length ? { attachments: linked.attachments } : {})
+    });
+    if (result.skipped) return fail(`Chưa gửi được bản thử: ${result.reason ?? "cấu hình đang chặn gửi thư."}`);
+    if (!result.ok) return fail(result.reason ?? "Không gửi được bản thử.");
+    return {
+      ok: true,
+      message: withAttachmentNote(
+        `Đã gửi bản thử tới ${adminEmail} (${self ? "số liệu thật của bạn" : "dữ liệu mẫu"}). Kiểm cả hộp thư rác.`,
+        files.files.length
+      ),
+      batchId: null,
+      problems: []
+    };
+  } catch (error) {
+    console.error("[sendTestRecapNoticeAction]", error);
+    return fail("Lỗi hệ thống. Vui lòng thử lại.");
+  }
+}
+
+/** Mở lô thông báo recap, chốt số liệu từng người, gửi phần đầu. Phần còn lại đi bằng "Gửi tiếp". */
+export async function startRecapNoticeAction(
+  _previousState: BulkMailActionState,
+  formData: FormData
+): Promise<BulkMailActionState> {
+  const startedAt = Date.now();
+  try {
+    const ready = await prepareRecapNotice(formData);
+    if (!ready.ok) return fail(ready.message);
+    const { auth, row } = ready;
+    if (row.status !== "approved") return fail("Mẫu thư này chưa được duyệt. Chỉ mẫu đã duyệt mới gửi được.");
+
+    const recipients = ready.partition.sendable;
+    const confirmation = confirmBulkSend({ typed: formData.get("confirm_count"), expected: recipients.length });
+    if (!confirmation.ok) return fail(confirmation.message);
+
+    // Mở lô thứ hai cùng mẫu khi lô đầu còn dở là mỗi mentee nhận hai lá. Không đọc được lô thì không mở.
+    const open = await listEmailBatches(auth.seasonId, 50);
+    if (open.error) return fail(open.error);
+    if (open.rows.some((item) => item.audience === RECAP_NOTICE_AUDIENCE && item.status === "running" && item.templateId === row.id)) {
+      return fail("Đang có một lô thông báo recap dùng mẫu này gửi dở. Bấm “Gửi tiếp” ở lô đó, không mở lô mới.");
+    }
+
+    const files = await attachmentsFromForm(formData, auth);
+    if (!files.ok) return files.state;
+
+    const created = await createRecapNoticeEmailBatch({
+      seasonId: auth.seasonId,
+      kind: row.kind,
+      templateId: row.id,
+      recipients,
+      note: `Thông báo recap ${toVietnamDateInput(ready.range.from)}–${toVietnamDateInput(ready.range.to)} · ${row.name}`,
+      actorAdminUserId: auth.adminUserId
+    });
+    if (created.error || !created.batch) return fail(created.error ?? "Không mở được lô gửi.");
+
+    const bound = await ganTepVaoLo({ batchId: created.batch.id, seasonId: auth.seasonId, actorId: auth.adminUserId, files: files.files });
+    if (bound.error) {
+      refresh();
+      return fail(bound.error);
+    }
+
+    const run = await runEmailBatch({
+      batch: created.batch,
+      seasonCode: auth.seasonCode,
+      subject: row.subject,
+      body: row.body,
+      bodyHtml: row.bodyHtml,
+      startedAt
+    });
+    refresh();
+    if (run.error) return { ok: false, message: run.error, batchId: created.batch.id, problems: run.problems };
+    return {
+      ok: true,
+      message: withAttachmentNote(describeRunResult(run), files.files.length),
+      batchId: created.batch.id,
+      problems: [...run.problems, ...ready.partition.unreachable.slice(0, 10).map((item) => `${item.fullName}: ${item.reason}`)],
+      ...runProgress(run)
+    };
+  } catch (error) {
+    console.error("[startRecapNoticeAction]", error);
+    return fail("Lỗi hệ thống. Vui lòng thử lại.");
   }
 }

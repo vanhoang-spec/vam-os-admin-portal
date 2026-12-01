@@ -44,7 +44,7 @@ function render(subject: string, body: string, values: Record<string, string>) {
 describe("tên và cú pháp của hai ô mới theo đúng quy ước ô cũ", () => {
   it("là snake_case tiếng Việt không dấu, đứng sau ba ô cũ, ba ô cũ không đổi", () => {
     const keys = TEMPLATE_SPECS.general_announcement.placeholders.map((row) => row.key);
-    expect(keys).toEqual(["ten_nguoi_nhan", "mua", "vai_tro", "ma_thanh_vien", "xung_ho"]);
+    expect(keys).toEqual(["ten_nguoi_nhan", "mua", "vai_tro", "ma_thanh_vien", "xung_ho", "so_recap", "tu_ngay", "den_ngay"]);
   });
 
   it("chỉ hai ô mới được phép rỗng", () => {

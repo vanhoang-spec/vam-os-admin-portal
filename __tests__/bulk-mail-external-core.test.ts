@@ -220,7 +220,7 @@ describe("gộp với người lấy từ VAM", () => {
       recipient: { personId: u(9), fullName: "Khách", email: "khach@y.vn", role: "external", relationTable: "external" },
       seasonCode: "UEHM-S12"
     });
-    expect(values).toEqual({ ten_nguoi_nhan: "Khách", mua: "UEHM-S12", vai_tro: "khách mời", ma_thanh_vien: "", xung_ho: "" });
+    expect(values).toEqual({ ten_nguoi_nhan: "Khách", mua: "UEHM-S12", vai_tro: "khách mời", ma_thanh_vien: "", xung_ho: "", so_recap: "", tu_ngay: "", den_ngay: "" });
   });
 
   it("khoá của người ngoài là email; khoá không có trong danh sách đọc lại thì cả lượt bị từ chối", () => {

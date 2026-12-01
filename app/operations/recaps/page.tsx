@@ -4,7 +4,7 @@ import { EmptyState, ErrorBox, ExternalLinkButton, PageHeader, SimpleTable } fro
 import { getCurrentAdminUser } from "@/lib/admin-auth";
 import { getOperationsData, keyById } from "@/lib/data";
 import { displayMemberCode } from "@/lib/member-code-core";
-import { canBrowseOperations } from "@/lib/permissions";
+import { canBrowseOperations, canSendBulkEmail } from "@/lib/permissions";
 import { canReadSeason, getAdminScopeContext } from "@/lib/program-scope";
 import {
   MEETING_GROUP_LABELS,
@@ -128,6 +128,16 @@ export default async function AllRecapsPage(props: { searchParams?: Promise<Para
           ← Về trang Vận hành
         </Link>
       </p>
+      {canSendBulkEmail(adminUser.role) ? (
+        <p className="mb-4">
+          <Link
+            href={`/operations/recaps/gui-email${seasonParam ? `?season=${encodeURIComponent(seasonParam)}` : ""}`}
+            className="inline-block rounded-md bg-vam-green px-4 py-2 text-sm font-semibold text-white hover:bg-vam-green/90"
+          >
+            Gửi Email
+          </Link>
+        </p>
+      ) : null}
 
       <form method="get" action="/operations/recaps" className="mb-4 space-y-3 rounded-lg border border-vam-line bg-white p-4 text-sm">
         {seasonParam ? <input type="hidden" name="season" value={seasonParam} /> : null}

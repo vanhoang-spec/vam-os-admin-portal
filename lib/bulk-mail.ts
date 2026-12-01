@@ -46,6 +46,14 @@ import {
   type RecapMonthOption,
   type RecapRow
 } from "@/lib/bulk-mail-recap-core";
+import {
+  RECAP_NOTICE_AUDIENCE,
+  countRecapsInRange,
+  readRecapMergeValues,
+  toRecapMergeValues,
+  type RecapNoticeStats,
+  type RecapRange
+} from "@/lib/bulk-mail-recap-notice-core";
 import { normalizeEmailAddress } from "@/lib/email-core";
 import { DAILY_EMAIL_LIMIT } from "@/lib/email-quota-core";
 import { countSentInWindow } from "@/lib/mentee-invite-dispatch";
@@ -116,6 +124,11 @@ export async function listBulkRecipients(input: {
   // là đọc nhầm thành nhóm sự kiện. Lô `custom` đọc danh sách đã chốt (readFrozenRecipients).
   if (input.audience === "custom") {
     return { partition: empty, error: "Danh sách tùy chỉnh không dựng lại được từ tên nhóm." };
+  }
+
+  // Lô thông báo recap mang số liệu chốt theo người; tên nhóm không nói được khoảng ngày nào.
+  if (input.audience === RECAP_NOTICE_AUDIENCE) {
+    return { partition: empty, error: "Danh sách thông báo recap không dựng lại được từ tên nhóm." };
   }
 
   let result: RecipientRows;
@@ -876,6 +889,74 @@ async function listRecapMonthOptions(
 }
 
 /**
+ * Người nhận mail thông báo recap (VAM00044): ĐÚNG nhóm "mentee đang tham gia" sẵn có, mỗi người kèm
+ * số recap trong khoảng — 0 là một con số thật (đã đọc đủ và không thấy bài nào). Đọc recap hỏng, kể
+ * cả thiếu cột posted_date, là lỗi cho cả lượt: không có nhánh nào biến lỗi thành 0.
+ */
+export async function listRecapNoticeRecipients(input: {
+  seasonId: string;
+  range: RecapRange;
+}): Promise<{ partition: RecipientPartition; stats: RecapNoticeStats | null; error: string | null }> {
+  const empty: RecipientPartition = { sendable: [], unreachable: [] };
+  const client = getSupabaseServiceRoleClient();
+  if (!client) return { partition: empty, stats: null, error: VI_ERROR };
+
+  const recaps = await readAllPages<{
+    id: string;
+    mentee_person_id: string | null;
+    meeting_date: string | null;
+    posted_date: string | null;
+    status: string;
+    captured_by: string | null;
+    created_at: string | null;
+  }>("mentoring_recaps", "id, mentee_person_id, meeting_date, posted_date, status, captured_by, created_at", (projection) =>
+    client.from("mentoring_recaps").select(projection).eq("season_id", input.seasonId).in("status", ["submitted", "needs_review"])
+  );
+  if (recaps.error) {
+    log("listRecapNoticeRecipients:recaps", recaps.error);
+    const missing = /posted_date/.test(String((recaps.error as { message?: string })?.message ?? ""));
+    return {
+      partition: empty,
+      stats: null,
+      error: missing
+        ? "Database chưa có cột ngày đăng recap (migration 20261130120000 chưa áp), nên chưa tính được số recap."
+        : "Không đọc được danh sách recap, nên chưa tính được số recap. Thử lại sau ít phút."
+    };
+  }
+
+  const list = await listBulkRecipients({ seasonId: input.seasonId, audience: "mentee" });
+  if (list.error) return { partition: empty, stats: null, error: list.error };
+
+  const counted = countRecapsInRange(
+    recaps.data.map((row) => ({
+      menteePersonId: row.mentee_person_id ? String(row.mentee_person_id) : null,
+      meetingDate: row.meeting_date,
+      postedDate: row.posted_date,
+      status: String(row.status ?? ""),
+      capturedBy: row.captured_by,
+      createdAt: row.created_at
+    })),
+    input.range
+  );
+  const sendable = list.partition.sendable.map((row) => ({
+    ...row,
+    recapStats: { ...input.range, count: counted.counts.get(row.personId) ?? 0 }
+  }));
+  return {
+    partition: { sendable, unreachable: list.partition.unreachable },
+    stats: {
+      recaps: sendable.reduce((sum, row) => sum + row.recapStats.count, 0),
+      zero: sendable.filter((row) => row.recapStats.count === 0).length,
+      fallbackInRange: counted.fallbackInRange,
+      missingPosted: counted.missingPosted,
+      noDate: counted.noDate,
+      unlinked: counted.unlinked
+    },
+    error: null
+  };
+}
+
+/**
  * Người đã đăng ký một sự kiện của mùa — hoặc cả chuỗi mà sự kiện ấy thuộc về.
  *
  * Lấy họ tên và email từ PHIẾU ĐĂNG KÝ, không từ danh bạ: người đăng ký sự kiện
@@ -1234,6 +1315,8 @@ async function readFrozenRecipients(
   const empty: RecipientPartition = { sendable: [], unreachable: [] };
   // Chỉ lô nhóm "chưa có recap" mang CC; lô custom đọc đúng các cột như trước.
   const withCc = batch.audience === RECAP_AUDIENCE;
+  // Chỉ lô thông báo recap đọc cột số liệu: lô khác chạy được cả khi migration VAM00044 chưa áp.
+  const withStats = batch.audience === RECAP_NOTICE_AUDIENCE;
   const result = await readAllPages<{
     id: string;
     position: number;
@@ -1243,9 +1326,10 @@ async function readFrozenRecipients(
     full_name: string;
     role: string;
     cc_emails?: unknown;
+    merge_values?: unknown;
   }>(
     "email_batch_recipients",
-    `id, position, relation_table, relation_id, email, full_name, role${withCc ? ", cc_emails" : ""}`,
+    `id, position, relation_table, relation_id, email, full_name, role${withCc ? ", cc_emails" : ""}${withStats ? ", merge_values" : ""}`,
     (projection) => client.from("email_batch_recipients").select(projection).eq("batch_id", batch.id)
   );
   if (result.error) {
@@ -1274,13 +1358,16 @@ async function readFrozenRecipients(
       ccEmails = row.cc_emails.map((cc) => normalizeEmailAddress(cc) ?? "");
       if (ccEmails.some((cc) => !cc)) return { partition: empty, error: broken };
     }
+    const recapStats = withStats ? readRecapMergeValues(row.merge_values) : null;
+    if (withStats && !recapStats) return { partition: empty, error: broken };
     sendable.push({
       personId: external ? String(row.id) : String(row.relation_id),
       fullName: String(row.full_name ?? "").trim(),
       email,
       role,
       relationTable: source,
-      ...(ccEmails.length ? { ccEmails } : {})
+      ...(ccEmails.length ? { ccEmails } : {}),
+      ...(recapStats ? { recapStats } : {})
     });
   }
   const details = await attachFrozenPeopleDetails(client, sendable);
@@ -1428,11 +1515,26 @@ export async function createNoRecapEmailBatch(input: {
   return createFrozenEmailBatch({ ...input, audience: RECAP_AUDIENCE, audienceMonth: input.month });
 }
 
+/** Mở lô thông báo recap (VAM00044) và chốt số liệu từng người; "Gửi tiếp" không đếm lại recap. */
+export async function createRecapNoticeEmailBatch(input: {
+  seasonId: string;
+  kind: TemplateKind;
+  templateId: string;
+  recipients: BulkRecipient[];
+  note: string;
+  actorAdminUserId: string | null;
+}): Promise<{ batch: EmailBatchRow | null; error: string | null }> {
+  if (input.recipients.some((row) => !row.recapStats)) {
+    return { batch: null, error: "Có người nhận chưa có số liệu recap, nên không mở lô." };
+  }
+  return createFrozenEmailBatch({ ...input, audience: RECAP_NOTICE_AUDIENCE });
+}
+
 async function createFrozenEmailBatch(input: {
   seasonId: string;
   kind: TemplateKind;
   templateId: string;
-  audience: "custom" | typeof RECAP_AUDIENCE;
+  audience: "custom" | typeof RECAP_AUDIENCE | typeof RECAP_NOTICE_AUDIENCE;
   audienceMonth?: string;
   recipients: BulkRecipient[];
   note: string;
@@ -1466,7 +1568,8 @@ async function createFrozenEmailBatch(input: {
       full_name: row.fullName,
       role: row.role,
       // Lô custom ghi đúng các cột như trước; lô "chưa có recap" ghi CC của từng thư.
-      ...(input.audience === RECAP_AUDIENCE ? { cc_emails: row.ccEmails ?? [] } : {})
+      ...(input.audience === RECAP_AUDIENCE ? { cc_emails: row.ccEmails ?? [] } : {}),
+      ...(input.audience === RECAP_NOTICE_AUDIENCE && row.recapStats ? { merge_values: toRecapMergeValues(row.recapStats) } : {})
     }));
     const { error } = await client.from("email_batch_recipients").insert(chunk);
     if (error) {
@@ -1604,6 +1707,10 @@ export async function createEmailBatch(input: {
 
   if (error || !data) {
     log("createEmailBatch", error);
+    // 23514 = CHECK chặn nhóm mới: migration VAM00044 chưa áp. Chưa dòng nào được ghi.
+    if (input.audience === RECAP_NOTICE_AUDIENCE && (error as { code?: string } | null)?.code === "23514") {
+      return { batch: null, error: "Database chưa áp migration mail thông báo recap (20261130150000). Chưa mở lô, chưa lá thư nào đi." };
+    }
     return { batch: null, error: VI_ERROR };
   }
   return { batch: toBatch(data as Record<string, unknown>), error: null };
@@ -1837,7 +1944,7 @@ async function runClaimedBatch(
   // Lô `custom` (và lô "chưa có recap") đọc ĐÚNG danh sách đã chốt lúc mở lô, không dựng lại gì:
   // người không nằm trong bản xem trước thì không nhận thư, kể cả khi dữ liệu nguồn đã đổi.
   const recipients =
-    audience === "custom" || audience === RECAP_AUDIENCE
+    audience === "custom" || audience === RECAP_AUDIENCE || audience === RECAP_NOTICE_AUDIENCE
       ? await readFrozenRecipients(client, input.batch)
       : await listBulkRecipients({
           seasonId: input.batch.seasonId,
@@ -1867,7 +1974,7 @@ async function runClaimedBatch(
   // Lô Danh sách tùy chỉnh (có thể mang email ngoài VAM, VAM00027) đi trong hạn mức chung 24 giờ
   // như các bộ gửi khác. Các nhóm cố định giữ nguyên cách chạy cũ. Không đếm được thì không gửi.
   let runCap = BULK_SEND_CHUNK;
-  if (audience === "custom" && pending.length) {
+  if ((audience === "custom" || audience === RECAP_NOTICE_AUDIENCE) && pending.length) {
     const sentInWindow = await countSentInWindow(client, now());
     if (sentInWindow === null) {
       return {

@@ -26,6 +26,9 @@ import { CustomListBuilder } from "./custom-list-builder";
 import { GuiTiepControls } from "./gui-tiep-toi-het";
 import { MailAttachmentPicker, MailAttachmentsField, type MailAttachment } from "./mail-attachments";
 
+/** Mail thông báo recap có màn hình riêng (trang Tất cả recap), không nằm trong ô chọn ở đây. */
+type PanelAudience = Exclude<BulkAudience, "mentee_recap_notice">;
+
 export type SendableTemplate = { id: string; name: string; subject: string };
 
 /** Chỉ hạ chữ đầu: hạ cả câu thì "(CV)" thành "(cv)", "BTC" thành "btc". */
@@ -54,7 +57,7 @@ export type AudienceCounts = Partial<Record<FixedBulkAudience, { sendable: numbe
 
 const ZERO = { sendable: 0, unreachable: 0 };
 
-function SubmitButton({
+export function SubmitButton({
   label,
   busyLabel,
   tone = "primary",
@@ -81,7 +84,7 @@ function SubmitButton({
   );
 }
 
-function Result({ state }: { state: BulkMailActionState }) {
+export function Result({ state }: { state: BulkMailActionState }) {
   if (!state.message && !state.problems.length) return null;
   return (
     <div className="flex flex-col gap-2">
@@ -158,7 +161,7 @@ export function SendPanel({
   // rơi về một mẫu có thật, thay vì rơi về rỗng. Nhóm nhận thư và sự kiện đi
   // theo đúng lối đó, vì cùng một cái bẫy.
   const [templateChoice, setTemplateChoice] = useState("");
-  const [audienceChoice, setAudienceChoice] = useState<BulkAudience>("mentee");
+  const [audienceChoice, setAudienceChoice] = useState<PanelAudience>("mentee");
   const [eventChoice, setEventChoice] = useState("");
   const [coversSeries, setCoversSeries] = useState(true);
   const [monthChoice, setMonthChoice] = useState("");
@@ -185,7 +188,7 @@ export function SendPanel({
 
   // Nhóm "sự kiện" mà không còn sự kiện nào chọn được thì rơi về nhóm đầu tiên,
   // chứ không để ô chọn hiện một nhóm còn form gửi lên nhóm khác.
-  const audience: BulkAudience =
+  const audience: PanelAudience =
     (audienceChoice === "event" && !eventOptions.length) ||
     (audienceChoice === "mentee_no_recap_month" && !recapMonthOptions.length)
       ? "mentee"
@@ -292,7 +295,7 @@ export function SendPanel({
           <select
             id="send-audience"
             value={audience}
-            onChange={(event) => setAudienceChoice(event.target.value as BulkAudience)}
+            onChange={(event) => setAudienceChoice(event.target.value as PanelAudience)}
             className="w-full rounded-md border border-vam-line px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-vam-green"
           >
             {FIXED_BULK_AUDIENCES.map((key) => (
