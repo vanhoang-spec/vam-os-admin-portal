@@ -47,4 +47,19 @@ describe("getOperationsData — mã thành viên", () => {
     const data = await getOperationsData(undefined, "UEHM-S12");
     expect(data.people.data.find((p) => p.id === "mentee-1")?.member_code).toBe("UEHE0001");
   });
+
+  it("đường RPC: mentee có recap nhưng không thuộc cặp nào vẫn có mã", async () => {
+    db.tables.people.push({ id: "mentee-2", full_name: "Mentee Hai", email_primary: "m2@x.test", member_code: "UEHE0002" });
+    rpcResult.value = {
+      data: {
+        seasons: db.tables.seasons,
+        people: [{ id: "mentee-2", full_name: "Mentee Hai", email_primary: "m2@x.test" }],
+        mentees: [], matches: [], recaps: [{ id: "r-1", season_id: SEASON, mentee_person_id: "mentee-2" }],
+        events: [], eventParticipations: [], kpis: {}
+      },
+      error: null
+    };
+    const data = await getOperationsData(undefined, "UEHM-S12");
+    expect(data.people.data.find((p) => p.id === "mentee-2")?.member_code).toBe("UEHE0002");
+  });
 });

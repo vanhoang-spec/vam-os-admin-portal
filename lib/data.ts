@@ -1218,11 +1218,20 @@ export { OPS_RECAPS_SELECT };
 /**
  * RPC `get_operations_dashboard_data` chỉ trả id, họ tên, email của `people`, nên cột
  * "Mã thành viên" mất mã mới (VAM00043). Bổ sung ở đây thay vì sửa hàm SQL để không phải
- * áp migration. Chỉ đọc mentee của các cặp trong mùa, không đọc cả bảng.
+ * áp migration. Chỉ đọc mentee của các cặp và các recap trong mùa, không đọc cả bảng.
  * Đọc lỗi thì giữ nguyên trang (còn mã cũ), chỉ ghi log.
  */
-async function withMenteeMemberCodes<T extends { people: { data: Person[] }; matches: { data: Match[] } }>(result: T): Promise<T> {
-  const ids = result.matches.data.map((match) => String(match.mentee_person_id ?? "")).filter(Boolean);
+async function withMenteeMemberCodes<
+  T extends { people: { data: Person[] }; matches: { data: Match[] }; recaps: { data: MentoringRecap[] } }
+>(result: T): Promise<T> {
+  // Mentee có recap nhưng không thuộc cặp nào (VAM00043 phần 2) cũng cần mã.
+  const ids = Array.from(
+    new Set(
+      [...result.matches.data.map((match) => match.mentee_person_id), ...result.recaps.data.map((recap) => recap.mentee_person_id)]
+        .map((id) => String(id ?? ""))
+        .filter(Boolean)
+    )
+  );
   const { data, error } = await selectInChunks<{ id: string; member_code: string | null }>("people", "id", ids, "id,member_code");
   if (error) logDataError("people.selectMemberCodes", error);
   const codes = new Map(data.map((row) => [row.id, row.member_code]));
