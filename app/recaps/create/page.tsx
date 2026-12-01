@@ -3,7 +3,9 @@ import { getCurrentAdminUser } from "@/lib/admin-auth";
 import { canEditRecaps } from "@/lib/auth-constants";
 import { getMatches, getMenteeProfiles, getMentorProfiles, getPeople, getSeasons } from "@/lib/data";
 import { canOperateAnyScope, getAdminScopeContext, getScopeFilter } from "@/lib/program-scope";
+import { SEASON_CONFIG } from "@/lib/season-config";
 import { RecapCreateForm } from "./create-form";
+import { RecapUploadForm } from "./recap-upload";
 
 export default async function CreateRecapPage() {
   const adminUser = await getCurrentAdminUser();
@@ -69,6 +71,13 @@ export default async function CreateRecapPage() {
             mentorProfiles={mentorProfiles.data || []}
             menteeProfiles={menteeProfiles.data || []}
           />
+        </Card>
+      </div>
+
+      <div className="mt-4">
+        <Card>
+          <h2 className="mb-3 text-base font-semibold text-vam-ink">Tải lên nhiều recap bằng file Excel</h2>
+          <RecapUploadForm seasons={seasons.data || []} defaultSeasonCode={SEASON_CONFIG.CURRENT_OPERATING_SEASON_CODE} />
         </Card>
       </div>
     </>
