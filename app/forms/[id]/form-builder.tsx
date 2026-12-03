@@ -1,5 +1,6 @@
 "use client";
 
+import { EVENT_FORM_LINK_TYPES } from "@/lib/event-confirm-core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -69,6 +70,8 @@ export type BuilderForm = {
   fields: CustomFormField[];
   /** Sự kiện liên kết (VAM00008). */
   eventId: string | null;
+  /** VAM00046: "registration" (Đăng ký, mặc định) hoặc "confirm". */
+  eventLinkType?: string;
   registrationLimit: number | null;
   /** Chỉ nhận người đã có trên hệ thống (VAM00009). */
   requireKnownPerson: boolean;
@@ -172,6 +175,7 @@ export function FormBuilder({
   const [programId, setProgramId] = useState(form.programId ?? "");
   const [thankYou, setThankYou] = useState(form.thankYou);
   const [eventId, setEventId] = useState(form.eventId ?? "");
+  const [eventLinkType, setEventLinkType] = useState(form.eventLinkType === "confirm" ? "confirm" : "registration");
   const [registrationLimit, setRegistrationLimit] = useState(form.registrationLimit === null ? "" : String(form.registrationLimit));
   const [requireKnownPerson, setRequireKnownPerson] = useState(form.requireKnownPerson);
   const [themeColor, setThemeColor] = useState(form.themeColor ?? "");
@@ -350,6 +354,7 @@ export function FormBuilder({
           opensAt,
           closesAt,
           eventId,
+          eventLinkType,
           registrationLimit,
           requireKnownPerson,
           themeColor,
@@ -509,6 +514,32 @@ export function FormBuilder({
               </select>
             </label>
             {selectedEvent?.blocker ? <p className="text-xs text-red-700">{selectedEvent.blocker}</p> : null}
+            {eventId ? (
+              <label className="grid gap-1 text-sm">
+                <span className="font-medium">Loại liên kết</span>
+                <select
+                  className={BOX}
+                  data-testid="event-link-type"
+                  value={eventLinkType}
+                  disabled={locked}
+                  onChange={(e) => {
+                    setEventLinkType(e.target.value === "confirm" ? "confirm" : "registration");
+                    touch();
+                  }}
+                >
+                  {EVENT_FORM_LINK_TYPES.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-xs text-slate-600">
+                  {eventLinkType === "confirm"
+                    ? "Confirm: chỉ nhận người đã đăng ký sự kiện (nhận diện theo email). Hợp lệ thì đánh dấu Đã Confirm và gửi thư kèm vé QR; mỗi người Confirm một lần. Chưa đăng ký thì bị từ chối và được nhắc điền form Đăng ký trước."
+                    : "Đăng ký: ghi nhận đăng ký. Nếu sự kiện có thêm form Confirm (chưa đóng) thì không gửi thư/QR lúc đăng ký — QR gửi khi Confirm."}
+                </span>
+              </label>
+            ) : null}
             <p className="text-xs text-slate-600">
               Gắn sự kiện thì người điền vào thẳng danh sách người tham gia của sự kiện: nhận thư xác nhận kèm vé QR của sự kiện (thay thư tự động của
               form), check-in và huỷ ở trang Sự kiện. Gửi lại cùng email và họ tên thì cập nhật đăng ký cũ; cùng email mà khác họ tên thì không ghi

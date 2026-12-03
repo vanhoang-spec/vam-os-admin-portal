@@ -110,6 +110,7 @@ export async function createEventAction(
     capacity_limit_enabled: formText(formData, "capacity_limit_enabled"),
     capacity_limit: formText(formData, "capacity_limit"),
     waitlist_enabled: formText(formData, "waitlist_enabled"),
+    ...(formData.has("capacity_basis") ? { capacity_basis: formText(formData, "capacity_basis") } : {}),
     // VAM00015: ô để trống là không giới hạn.
     registration_limit_per_email: formText(formData, "registration_limit_per_email"),
     // Checkboxes that default-true use has() to distinguish "unchecked" from "absent":
@@ -200,6 +201,7 @@ export async function updateEventAction(
     capacity_limit_enabled: formText(formData, "capacity_limit_enabled"),
     capacity_limit: formText(formData, "capacity_limit"),
     waitlist_enabled: formText(formData, "waitlist_enabled"),
+    ...(formData.has("capacity_basis") ? { capacity_basis: formText(formData, "capacity_basis") } : {}),
     // VAM00015: chỉ đổi giới hạn đăng ký khi form có gửi ô này (đường ghi hẹp); ô để trống là bỏ giới hạn.
     // VAM00028: buổi của chuỗi đổi giới hạn là đổi cho cả chuỗi, không còn ô tick "áp cho mọi buổi".
     ...(formData.has("registration_limit_per_email")
