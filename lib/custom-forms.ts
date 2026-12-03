@@ -8,6 +8,7 @@ import "server-only";
  * khoản không active, vai trò không đủ, không có client: đều là "không"); phía công khai chỉ qua
  * mã form và chỉ thấy form đang công khai, chỉ thấy trường đang hiện.
  */
+import { eventFormLinkTypeOf, type EventFormLinkType } from "@/lib/event-confirm-core";
 import { getCurrentAdminUser } from "@/lib/admin-auth";
 import type { CustomFormAdminResult, CustomFormSavePayload, CustomFormSubmitResult, FormImageUploadResult } from "@/lib/custom-form-action-types";
 import { capLinkTaiAnhForm, linkXemAnhForm } from "@/lib/custom-form-anh";
@@ -56,7 +57,7 @@ type ServiceClient = NonNullable<ReturnType<typeof getSupabaseServiceRoleClient>
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SAFE_ERROR = "Hệ thống đang bận, thử lại sau ít phút.";
 const FORM_COLUMNS =
-  "id,public_code,title,description,program_id,status,opens_at,closes_at,thank_you,one_per_email,auto_reply,auto_reply_subject,auto_reply_body,fields,event_id,registration_limit,require_known_person,theme_color,banner_path,logo_path,logo_position,mentor_forward,mentor_forward_subject,mentor_forward_body,mentor_forward_since,created_at,updated_at";
+  "id,public_code,title,description,program_id,status,opens_at,closes_at,thank_you,one_per_email,auto_reply,auto_reply_subject,auto_reply_body,fields,event_id,event_link_type,registration_limit,require_known_person,theme_color,banner_path,logo_path,logo_position,mentor_forward,mentor_forward_subject,mentor_forward_body,mentor_forward_since,created_at,updated_at";
 
 export type ProgramOption = { id: string; name: string };
 
@@ -77,6 +78,8 @@ export type CustomFormDetail = {
   fields: CustomFormField[];
   /** Sự kiện liên kết (VAM00008); null = form độc lập. */
   eventId: string | null;
+  /** VAM00046: Đăng ký (mặc định) hay Confirm. */
+  eventLinkType: EventFormLinkType;
   /** Giới hạn số đăng ký riêng của form; null = không giới hạn. */
   registrationLimit: number | null;
   /** Chỉ nhận người đã có trên hệ thống (VAM00009). */
@@ -125,6 +128,7 @@ function toDetail(row: Row): CustomFormDetail {
     autoReplyBody: String(row.auto_reply_body ?? ""),
     fields: storedFields(row.fields),
     eventId: row.event_id ? String(row.event_id) : null,
+    eventLinkType: eventFormLinkTypeOf(row.event_link_type),
     registrationLimit: row.registration_limit === null || row.registration_limit === undefined ? null : Number(row.registration_limit),
     requireKnownPerson: row.require_known_person === true,
     themeColor: row.theme_color ? String(row.theme_color) : null,
@@ -275,6 +279,7 @@ export async function saveCustomForm(id: string, payload: CustomFormSavePayload)
     opensAt,
     closesAt,
     eventId: input.eventId,
+    eventLinkType: input.eventLinkType,
     registrationLimit: input.registrationLimit,
     requireKnownPerson: input.requireKnownPerson,
     themeColor: input.themeColor,
@@ -302,6 +307,10 @@ export async function saveCustomForm(id: string, payload: CustomFormSavePayload)
       if ((current.eventId ?? null) !== settings.eventId) {
         return { ok: false, message: "Form đã có câu trả lời — không đổi hay bỏ sự kiện liên kết được nữa." };
       }
+      // VAM00046: câu trả lời cũ là đăng ký (hoặc Confirm); đổi loại giữa chừng làm lệch nghĩa của chúng.
+      if (current.eventId && current.eventLinkType !== settings.eventLinkType) {
+        return { ok: false, message: "Form đã có câu trả lời — không đổi Loại liên kết (Đăng ký / Confirm) được nữa." };
+      }
     }
     if (settings.eventId) {
       const linkable = await checkLinkableEvent(op.client, settings.eventId);
@@ -326,6 +335,7 @@ export async function saveCustomForm(id: string, payload: CustomFormSavePayload)
         closes_at: settings.closesAt,
         fields,
         event_id: settings.eventId,
+        event_link_type: settings.eventId ? settings.eventLinkType : "registration",
         registration_limit: settings.registrationLimit,
         require_known_person: settings.requireKnownPerson,
         theme_color: settings.themeColor,
@@ -535,7 +545,7 @@ export type PublicCustomForm =
 async function readPublicRow(client: ServiceClient, code: string): Promise<Row | null> {
   const { data, error } = await client
     .from("custom_forms")
-    .select("id,title,description,status,opens_at,closes_at,thank_you,one_per_email,auto_reply,auto_reply_subject,auto_reply_body,fields,event_id,registration_limit,require_known_person,theme_color,banner_path,logo_path,logo_position,mentor_forward,mentor_forward_subject,mentor_forward_body")
+    .select("id,title,description,status,opens_at,closes_at,thank_you,one_per_email,auto_reply,auto_reply_subject,auto_reply_body,fields,event_id,event_link_type,registration_limit,require_known_person,theme_color,banner_path,logo_path,logo_position,mentor_forward,mentor_forward_subject,mentor_forward_body")
     .eq("public_code", code)
     .maybeSingle();
   if (error) throw error;

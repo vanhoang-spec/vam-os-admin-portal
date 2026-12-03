@@ -19,7 +19,8 @@ import { eventRegistrationStatusLabel, eventTypeLabel } from "@/lib/event-consta
 import { EventPlaceBlock } from "../event-place";
 import { listEventSupporters, listSupporterCandidates } from "@/lib/event-supporters";
 import { SupportersPanel } from "./supporters-panel";
-import { countScansByStation } from "@/lib/event-checkin";
+import { countScansByStation, listEventScans } from "@/lib/event-checkin";
+import { checkedOutIds, countCheckouts } from "@/lib/event-confirm-core";
 import { usesQrCheckin } from "@/lib/event-checkin-code";
 import { buildCheckinSteps, checkinStepsOf, summarizeStepCounts } from "@/lib/event-checkin-steps";
 import { LiveRefresh } from "./live-refresh";
@@ -145,6 +146,12 @@ export default async function EventDetailPage(props: { params: Promise<{ id: str
     (row) => row.registration_status === "waitlisted"
   );
   const checkedInRegistrations = activeRegistrations.filter((row) => row.attendance_status === "checked_in");
+  // VAM00046: Đã Confirm qua form Confirm (khác "Đã xác nhận" = BTC duyệt), Check-out = có lượt quét
+  // ở trạm Check out (quét tay hoặc nộp phiếu khảo sát).
+  const confirmedViaFormRegistrations = activeRegistrations.filter((row) => Boolean(row.event_confirmed_at));
+  const eventScans = await listEventScans([params.id]);
+  const checkedOut = checkedOutIds(eventScans.scans);
+  const checkoutCount = countCheckouts(eventScans.scans, new Set(activeRegistrations.map((row) => String(row.id))));
   const walkInRegistrations = activeRegistrations.filter(
     (row) => row.is_walk_in === true || String(row.is_walk_in) === "true"
   );
@@ -350,11 +357,13 @@ export default async function EventDetailPage(props: { params: Promise<{ id: str
         <LiveRefresh />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard label="Tổng đăng ký (không hủy)" value={activeRegistrations.length} />
         <KpiCard label="Giữ ghế (đăng ký / xác nhận)" value={confirmedSeatsCount} />
         <KpiCard label="Danh sách chờ" value={waitlistedRegistrations.length} />
+        <KpiCard label="Đã Confirm" value={confirmedViaFormRegistrations.length} />
         <KpiCard label="Đã check-in" value={checkedInRegistrations.length} />
+        {!eventScans.error ? <KpiCard label="Đã Check-out" value={checkoutCount} /> : null}
         <KpiCard label="Vãng lai" value={walkInRegistrations.length} />
       </div>
 
@@ -477,6 +486,12 @@ export default async function EventDetailPage(props: { params: Promise<{ id: str
                         <span className="whitespace-nowrap rounded bg-slate-100 px-2 py-1 text-xs font-medium text-slate-700">
                           {attendanceLabel(row.attendance_status)}
                         </span>
+                        {row.event_confirmed_at ? (
+                          <span className="whitespace-nowrap rounded bg-emerald-100 px-2 py-1 text-xs font-medium text-emerald-800">Đã Confirm</span>
+                        ) : null}
+                        {checkedOut.has(String(row.id)) ? (
+                          <span className="whitespace-nowrap rounded bg-indigo-100 px-2 py-1 text-xs font-medium text-indigo-700">Đã Check-out</span>
+                        ) : null}
                         {row.is_walk_in ? (
                           <span className="whitespace-nowrap rounded bg-blue-100 px-2 py-1 text-xs font-medium text-blue-700">Vãng lai</span>
                         ) : null}

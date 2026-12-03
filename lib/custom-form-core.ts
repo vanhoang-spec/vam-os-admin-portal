@@ -6,6 +6,7 @@
  * Định nghĩa trường lưu ở custom_forms.fields (jsonb); câu trả lời ở custom_form_responses.answers,
  * khoá theo mã trường — không theo nhãn, để sửa nhãn không làm lệch dữ liệu cũ.
  */
+import { eventFormLinkTypeOf, type EventFormLinkType } from "@/lib/event-confirm-core";
 import { isValidEmail, normalizeEmail } from "@/lib/identity";
 import { parseVietnamDateInput, toVietnamDateInput } from "@/lib/event-datetime";
 
@@ -437,6 +438,8 @@ export type CustomFormSettingsInput = {
   closesAt: string | null;
   /** Sự kiện liên kết (VAM00008) — mã sự kiện, hoặc rỗng. */
   eventId?: unknown;
+  /** VAM00046: loại liên kết với sự kiện — "registration" (mặc định) hoặc "confirm". */
+  eventLinkType?: unknown;
   /** Giới hạn số đăng ký riêng của form — số nguyên dương, hoặc rỗng. */
   registrationLimit?: unknown;
   /** VAM00009 mục 4.2: chỉ nhận người đã có trên hệ thống. */
@@ -466,6 +469,8 @@ export type CustomFormSettings = {
   opensAt: string | null;
   closesAt: string | null;
   eventId: string | null;
+  /** VAM00046: Đăng ký (mặc định, như cũ) hay Confirm. */
+  eventLinkType: EventFormLinkType;
   registrationLimit: number | null;
   requireKnownPerson: boolean;
   themeColor: string | null;
@@ -534,6 +539,7 @@ export function parseFormSettings(input: CustomFormSettingsInput): { ok: true; s
       opensAt: input.opensAt,
       closesAt: input.closesAt,
       eventId: eventRaw || null,
+      eventLinkType: eventFormLinkTypeOf(input.eventLinkType),
       registrationLimit,
       requireKnownPerson: truthy(input.requireKnownPerson),
       themeColor: themeRaw || null,

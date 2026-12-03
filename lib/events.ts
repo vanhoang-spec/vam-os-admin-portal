@@ -1,5 +1,6 @@
 import "server-only";
 
+import { capacityBasisOf } from "@/lib/event-confirm-core";
 import { getCurrentAdminUser } from "@/lib/admin-auth";
 import { canEditRecaps } from "@/lib/auth-constants";
 import { getMenteeProfiles, getMentorProfiles, getPeople, getSeasons } from "@/lib/data";
@@ -203,6 +204,8 @@ export type EventInput = {
   capacity_limit_enabled?: unknown;
   capacity_limit?: unknown;
   waitlist_enabled?: unknown;
+  /** VAM00046: sức chứa tính theo "registration" (mặc định) hay "confirm". */
+  capacity_basis?: unknown;
   /** VAM00015: một email được đăng ký tối đa bấy nhiêu lần; rỗng là không giới hạn. Xem event-registration-limit-core. */
   registration_limit_per_email?: unknown;
   allow_walk_in?: unknown;
@@ -709,7 +712,7 @@ export async function getEventDetailData(eventId: string, scope?: ScopeFilter): 
     selectAllWhere<EventRegistration>(
       client,
       "event_registrations",
-      "id,event_id,event_link_id,linked_person_id,full_name,email,phone,student_id,school,program_of_study,role_text,notes,consent_given,registration_source,registration_status,attendance_status,is_walk_in,registered_at,checked_in_at,checkin_source,match_method,match_review_status,matched_at,created_at,updated_at,mentee_code,proof_url,proof_note,proof_status,review_status,review_note,confirmed_at,waitlisted_at,rejected_at,payment_status,payment_proof_url,no_show_flagged,blacklist_flag,meal_selected,meal_fee_amount,meal_fee_currency",
+      "id,event_id,event_link_id,linked_person_id,full_name,email,phone,student_id,school,program_of_study,role_text,notes,consent_given,registration_source,registration_status,attendance_status,is_walk_in,registered_at,checked_in_at,checkin_source,match_method,match_review_status,matched_at,created_at,updated_at,mentee_code,proof_url,proof_note,proof_status,review_status,review_note,confirmed_at,waitlisted_at,rejected_at,payment_status,payment_proof_url,no_show_flagged,blacklist_flag,meal_selected,meal_fee_amount,meal_fee_currency,event_confirmed_at",
       (query) => query.eq("event_id", id),
       "event_registrations load failed"
     )
@@ -2637,6 +2640,8 @@ export async function createEvent(input: EventInput): Promise<MutationResult> {
     capacity_limit_enabled: String(input.capacity_limit_enabled) === "true",
     capacity_limit: input.capacity_limit ? Number(input.capacity_limit) : null,
     waitlist_enabled: String(input.waitlist_enabled) === "true",
+    // VAM00046: chỉ ghi khi form có gửi ô này, để đường tạo sự kiện khác (tạo nhanh từ form) không đổi.
+    ...(input.capacity_basis !== undefined ? { capacity_basis: capacityBasisOf(input) } : {}),
     registration_limit_per_email: registrationLimit.value.limit,
     registration_limit_scope: registrationLimit.value.scope,
     allow_walk_in: String(input.allow_walk_in) !== "false",
@@ -2876,6 +2881,10 @@ export async function updateEvent(input: EventInput & { id?: unknown }): Promise
   if (Object.prototype.hasOwnProperty.call(input, "intake_batch_id")) {
     const raw = clean(input.intake_batch_id);
     updates.intake_batch_id = raw && isValidUuid(raw) ? raw : null;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(input, "capacity_basis") && input.capacity_basis !== undefined) {
+    updates.capacity_basis = capacityBasisOf(input);
   }
 
   const checkFields = [

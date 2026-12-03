@@ -29,6 +29,7 @@ import {
   type RegistrationLimit
 } from "@/lib/event-registration-limit-core";
 import type { getSupabaseServiceRoleClient } from "@/lib/supabase-server";
+import { confirmFailureMessage, eventFormLinkTypeOf, registrationSendsTicket } from "@/lib/event-confirm-core";
 
 type Row = Record<string, any>;
 type ServiceClient = NonNullable<ReturnType<typeof getSupabaseServiceRoleClient>>;
@@ -158,6 +159,11 @@ export async function submitEventLinkedForm(input: {
   if (eventError) throw eventError;
   if (linkBlocker((event as Row | null) ?? null)) return fail(EVENT_FORM_MESSAGES.eventClosed);
 
+  // VAM00046: form Confirm không ghi đăng ký mới — chỉ đối chiếu đăng ký sẵn có.
+  if (eventFormLinkTypeOf(form.event_link_type) === "confirm") {
+    return submitEventConfirmForm({ client, formId, eventId, event: event as Row, answers, email, fullName, thanks, nowIso });
+  }
+
   const flag = async (existingName: string, refs: { existingResponseId?: string | null; registrationId?: string | null }) => {
     const { error } = await client.from("custom_form_duplicate_flags").insert({
       form_id: formId,
@@ -237,6 +243,8 @@ export async function submitEventLinkedForm(input: {
   };
 
   const confirm = async (registrationId: string, registrationStatus: string | undefined) => {
+    // VAM00046: sự kiện có form Confirm chưa đóng thì vé QR đi ở bước Confirm, không đi lúc đăng ký.
+    if (!registrationSendsTicket("registration", await eventHasOpenConfirmForm(client, eventId))) return;
     // Nạp chậm: lib/events kéo theo cả phần quyền của trang Sự kiện; chỉ cần khi có vé mới để gửi.
     const { issueTicketAndConfirm } = await import("@/lib/events");
     await issueTicketAndConfirm({
@@ -329,4 +337,67 @@ export async function submitEventLinkedForm(input: {
     return ok(thanks);
   }
   return ok(EVENT_FORM_MESSAGES.updated);
+}
+
+/** Sự kiện có form Confirm nào chưa đóng (nháp hoặc đang mở) không. Lỗi đọc thì ném — không đoán. */
+export async function eventHasOpenConfirmForm(client: ServiceClient, eventId: string): Promise<boolean> {
+  const { data, error } = await client
+    .from("custom_forms")
+    .select("id")
+    .eq("event_id", eventId)
+    .eq("event_link_type", "confirm")
+    .neq("status", "closed")
+    .limit(1);
+  if (error) throw error;
+  return ((data ?? []) as Row[]).length > 0;
+}
+
+/**
+ * Một lần gửi form Confirm (VAM00046). Người nộp được nhận diện bằng email — đúng cơ chế form gắn sự
+ * kiện đang dùng để tìm đăng ký (vam_custom_form_event_register). Đối chiếu, đặt Đã Confirm và kiểm
+ * sức chứa (khi tính theo Confirm) cùng chạy dưới khoá theo sự kiện trong vam_custom_form_event_confirm.
+ * Confirm lại: không ghi lượt mới, không gửi QR nữa.
+ */
+async function submitEventConfirmForm(input: {
+  client: ServiceClient;
+  formId: string;
+  eventId: string;
+  event: Row;
+  answers: CustomFormAnswers;
+  email: string;
+  fullName: string;
+  thanks: string;
+  nowIso: string;
+}): Promise<CustomFormSubmitResult> {
+  const { client, formId, eventId, event, answers, email, thanks, nowIso } = input;
+  const { data, error } = await client.rpc("vam_custom_form_event_confirm", {
+    p_event_id: eventId,
+    p_form_id: formId,
+    p_email: email
+  });
+  if (error) throw error;
+  const result = (data ?? { status: "error" }) as { status: string; id?: string; full_name?: string };
+  const failure = confirmFailureMessage(result.status);
+  if (failure) return { ok: false, message: failure, errors: {} };
+
+  const registrationId = String(result.id);
+  const { error: insertError } = await client.from("custom_form_responses").insert({
+    form_id: formId,
+    answers,
+    dedupe_key: email,
+    consent_at: nowIso,
+    event_registration_id: registrationId
+  });
+  // Đã Confirm đã ghi; câu trả lời trùng (bấm hai lần) không phải lỗi của người nộp.
+  if (insertError && (insertError as { code?: string }).code !== "23505") throw insertError;
+
+  const { issueTicketAndConfirm } = await import("@/lib/events");
+  await issueTicketAndConfirm({
+    registrationId,
+    event,
+    toEmail: email,
+    fullName: String(result.full_name ?? "").trim() || input.fullName,
+    pendingApproval: false
+  });
+  return { ok: true, message: thanks, errors: {} };
 }

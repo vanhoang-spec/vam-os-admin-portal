@@ -397,6 +397,13 @@ export function EventForm({
                 <input type="checkbox" name="waitlist_enabled" value="true" defaultChecked={event?.waitlist_enabled === true} />
                 <span className="text-sm">Cho phép danh sách chờ (Waitlist) khi đầy</span>
               </label>
+              <label className="block sm:col-span-2">
+                <span className="text-xs text-slate-500">Sức chứa tính theo</span>
+                <select name="capacity_basis" defaultValue={event?.capacity_basis === "confirm" ? "confirm" : "registration"} className="mt-1 w-full rounded border px-3 py-1.5 text-sm">
+                  <option value="registration">Số Đăng ký (mặc định)</option>
+                  <option value="confirm">Số Confirm (cần form Confirm gắn sự kiện)</option>
+                </select>
+              </label>
             </div>
           )}
         </div>

@@ -32,6 +32,8 @@ export type CustomFormSavePayload = {
   fields: unknown;
   /** Sự kiện liên kết (VAM00008), hoặc chuỗi rỗng. */
   eventId?: string;
+  /** VAM00046: "registration" (mặc định) hoặc "confirm". */
+  eventLinkType?: string;
   /** Giới hạn số đăng ký riêng của form, hoặc chuỗi rỗng. */
   registrationLimit?: string;
   /** Chỉ nhận người đã có trên hệ thống (VAM00009). */

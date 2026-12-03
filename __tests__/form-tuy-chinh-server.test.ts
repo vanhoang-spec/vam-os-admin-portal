@@ -178,6 +178,7 @@ describe("2. tạo, lưu, đổi trạng thái", () => {
         "closes_at",
         "description",
         "event_id",
+        "event_link_type",
         "fields",
         "one_per_email",
         "opens_at",
