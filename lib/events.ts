@@ -36,6 +36,7 @@ import {
   type RegistrationLimit
 } from "@/lib/event-registration-limit-core";
 import { ensureCheckinCode } from "@/lib/event-checkin";
+import { BLACKLIST_BLOCKED_MESSAGE, isBlacklistError } from "@/lib/event-blacklist-core";
 import { resolveMapUrl } from "@/lib/event-location";
 import { chronologicalSeriesSlots, seriesRenumberWrites } from "@/lib/event-series-core";
 import {
@@ -1292,6 +1293,10 @@ export async function registerForEvent(input: PublicRegistrationInput): Promise<
     const { data: updatedRow, error: updateError } = await applyUpdate(existing.row.id);
     if (updateError) {
       // Khớp bằng số điện thoại nhưng email mới đã đăng ký đủ số lần cho phép của chuỗi (VAM00015).
+      // VAM00045: mentee đang trong black list của sự kiện này (trigger ở database).
+      if (isBlacklistError(updateError)) {
+        return { ok: false, status: "limit_reached", message: BLACKLIST_BLOCKED_MESSAGE, eventName: targetEvent.event_name ?? null };
+      }
       if (isRegistrationLimitError(updateError)) {
         return {
           ok: false,
@@ -1327,6 +1332,10 @@ export async function registerForEvent(input: PublicRegistrationInput): Promise<
       // VAM00015: email này đã đăng ký đủ số lần sự kiện (hoặc chuỗi) cho phép. Chốt chặn nằm ở
       // database, nên hai lần bấm gần nhau ở hai buổi cũng không cùng lọt qua; ở đây chỉ nói lại
       // cho người đăng ký bằng lời dễ hiểu, không phải "lỗi hệ thống".
+      // VAM00045: mentee đang trong black list của sự kiện này (trigger ở database).
+      if (isBlacklistError(insertError)) {
+        return { ok: false, status: "limit_reached", message: BLACKLIST_BLOCKED_MESSAGE, eventName: targetEvent.event_name ?? null };
+      }
       if (isRegistrationLimitError(insertError)) {
         return {
           ok: false,
@@ -1899,6 +1908,10 @@ export async function checkInForEvent(input: PublicCheckinInput): Promise<Public
     .maybeSingle();
 
   if (insertError) {
+    // VAM00045: người đang trong black list không check-in vãng lai được ở sự kiện bị chặn.
+    if (isBlacklistError(insertError)) {
+      return { ok: false, status: "server_error", message: BLACKLIST_BLOCKED_MESSAGE, eventName: displayName };
+    }
     if ((insertError as { code?: string }).code === "23505") {
       return { ok: true, status: "already_checked_in", message: "Bạn đã check-in sự kiện này rồi.", eventName: displayName };
     }
