@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentAdminUser } from "@/lib/admin-auth";
 import { privateExportHeaders } from "@/lib/application-export-access";
 import { CSV_UTF8_BOM, toCsv } from "@/lib/csv-export";
-import { MATCHED_BY_LABELS, ROSTER_CHECK_ROLE_LABELS } from "@/lib/form-roster-check-core";
+import { describeCandidate, MATCHED_BY_LABELS, ROSTER_CHECK_ROLE_LABELS } from "@/lib/form-roster-check-core";
 import { checkFormRoster, parseRosterRole } from "@/lib/form-roster-check";
 import { canManageCustomForms } from "@/lib/permissions";
 import { canBrowseParticipants } from "@/lib/read-access";
@@ -40,6 +40,16 @@ export async function GET(request: Request, props: { params: Promise<{ id: strin
       e.submissions.length,
       formatDateTime(e.submissions[0]?.createdAt),
       ""
+    ]),
+    ...result.review.map((r) => [
+      "Cần xem xét",
+      r.submission.name,
+      r.submission.emails.join(", "),
+      r.submission.phones.join(", "),
+      "",
+      1,
+      formatDateTime(r.submission.createdAt),
+      r.candidates.map(describeCandidate).join("; ")
     ]),
     ...result.outsiders.map((o) => [
       "Ngoài danh sách",

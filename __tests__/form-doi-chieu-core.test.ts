@@ -59,16 +59,17 @@ describe("1. khớp người nộp với danh sách", () => {
     expect(r.submitted.find((e) => e.person.personId === "p-binh")!.matchedBy).toBe("phone");
   });
 
-  it("không khớp email/SĐT mà họ tên (bỏ dấu, hoa thường) khớp đúng MỘT người → đã nộp, cờ 'cần xem lại'", () => {
+  it("không khớp email/SĐT mà họ tên (bỏ dấu, hoa thường) khớp đúng MỘT người → 'Cần xem xét' (VAM00040), không tính đã nộp", () => {
     const r = run([sub("r1", "tran luong YEN vy", ["khac@st.ueh.edu.vn"])]);
-    expect(r.submitted.map((e) => [e.person.personId, e.matchedBy])).toEqual([["p-vy", "name"]]);
+    expect(r.submitted).toEqual([]);
+    expect(r.review.map((x) => x.candidates.map((c) => [c.person.personId, c.name, c.email]))).toEqual([[["p-vy", "khop", "khac"]]]);
   });
 
-  it("hai người trùng họ tên → KHÔNG đoán: người nộp vào 'ngoài danh sách' kèm ghi chú, cả hai vẫn 'chưa nộp'", () => {
+  it("hai người trùng họ tên → KHÔNG đoán: 'Cần xem xét' liệt kê cả hai, cả hai vẫn 'chưa nộp'", () => {
     const r = run([sub("r1", "Lê Minh Tuấn", ["la@gmail.com"])]);
     expect(r.submitted).toEqual([]);
-    expect(r.outsiders).toHaveLength(1);
-    expect(r.outsiders[0].note).toContain("Trùng họ tên với 2 người");
+    expect(r.outsiders).toEqual([]);
+    expect(ids(r.review[0].candidates.map((c) => c.person)).sort()).toEqual(["p-tuan1", "p-tuan2"]);
     expect(ids(r.notSubmitted)).toContain("p-tuan1");
     expect(ids(r.notSubmitted)).toContain("p-tuan2");
   });
@@ -116,7 +117,9 @@ describe("2. đếm và xếp", () => {
       sub("c", "x", ["an@st.ueh.edu.vn"], [], "2026-10-25T02:00:00Z")
     ]);
     expect(r.submitted).toHaveLength(1);
-    expect(r.submitted[0].submissions.map((s) => s.responseId)).toEqual(["b", "c", "a"]);
+    // Lần "a" chỉ trùng họ tên → Cần xem xét, không gộp vào dòng đã nộp.
+    expect(r.submitted[0].submissions.map((s) => s.responseId)).toEqual(["b", "c"]);
+    expect(r.review.map((x) => x.submission.responseId)).toEqual(["a"]);
     expect(r.submitted[0].matchedBy).toBe("email");
   });
 
