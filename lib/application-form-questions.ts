@@ -1,0 +1,217 @@
+import "server-only";
+
+import { getCurrentAdminUser } from "@/lib/admin-auth";
+import { S12_BINDING } from "@/lib/application-form-controls";
+import {
+  canManageApplicationFormQuestions,
+  planQuestionMove,
+  type FormQuestion,
+  type FormQuestionRole,
+  type QuestionDraft
+} from "@/lib/application-form-questions-core";
+import { readApplicationFormTextOverrides } from "@/lib/application-form-texts";
+import { readActiveRows, rowToQuestion } from "@/lib/application-form-questions-read";
+import { writeAdminAudit } from "@/lib/events";
+import { getAdminScopeContext, getScopeLevelForSeason } from "@/lib/program-scope";
+import { getSupabaseServiceRoleClient } from "@/lib/supabase-server";
+
+/**
+ * lib/application-form-questions.ts
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Đọc / ghi câu hỏi bổ sung của form đăng ký (VAM00047). Phần thuần ở
+ * lib/application-form-questions-core.ts.
+ *
+ * Không bao giờ chạm bảng applications: đơn đã nộp giữ bản chụp riêng.
+ */
+
+type Client = NonNullable<ReturnType<typeof getSupabaseServiceRoleClient>>;
+
+// Dùng lại loại nhật ký đã có trong ràng buộc admin_audit_log để khỏi phải nới CHECK.
+const AUDIT_ACTION = "update_application_form_text";
+
+function log(scope: string, error: unknown) {
+  const err = error as { code?: string; message?: string };
+  console.error("[application-form-questions]", scope, { code: err?.code, message: err?.message ?? String(error) });
+}
+
+/** Fail-closed: mọi lỗi đọc vai / phạm vi là từ chối. */
+export async function canManageFormQuestionsForSeason(seasonId: string): Promise<boolean> {
+  try {
+    const ctx = await getAdminScopeContext();
+    if (ctx.scopeError) return false;
+    const admin = ctx.adminUser ?? (await getCurrentAdminUser());
+    if (!admin?.id) return false;
+    // Chặn sớm theo vai để super_admin (getScopeLevelForSeason trả full_access cho họ) không lọt.
+    if (admin.role !== "admin") return false;
+    const level = await getScopeLevelForSeason(ctx, seasonId);
+    return canManageApplicationFormQuestions({ role: admin.role, status: admin.status, seasonScopeLevel: level });
+  } catch (error) {
+    log("canManageFormQuestionsForSeason", error);
+    return false;
+  }
+}
+
+type Gate =
+  | { ok: true; client: Client; adminId: string; intakeBatchId: string }
+  | { ok: false; message: string };
+
+async function gate(): Promise<Gate> {
+  const admin = await getCurrentAdminUser();
+  if (!admin?.id) return { ok: false, message: "Bạn chưa đăng nhập." };
+  const client = getSupabaseServiceRoleClient();
+  if (!client) return { ok: false, message: "Lỗi hệ thống. Thử lại." };
+  const lookup = await readApplicationFormTextOverrides(client);
+  if (!lookup.ok) return { ok: false, message: "Chưa đọc được đợt tuyển hiện hành." };
+  if (!(await canManageFormQuestionsForSeason(lookup.seasonId))) {
+    return { ok: false, message: "Chỉ Admin có quyền full_access của mùa này được sửa câu hỏi trên form đăng ký." };
+  }
+  return { ok: true, client, adminId: admin.id, intakeBatchId: lookup.intakeBatchId };
+}
+
+/** Trang quản trị: danh sách câu hỏi đang hiện của cả hai form. */
+export async function readFormQuestionsForAdmin(): Promise<
+  { ok: true; questions: FormQuestion[]; intakeBatchCode: string } | { ok: false; message: string }
+> {
+  const g = await gate();
+  if (!g.ok) return g;
+  const result = await readActiveRows(g.client, g.intakeBatchId);
+  if (!result.ok) {
+    log("readFormQuestionsForAdmin", result.error);
+    return {
+      ok: false,
+      message: "Chưa đọc được bảng câu hỏi (application_form_questions). Có thể migration 20261203140000 chưa được chạy."
+    };
+  }
+  return { ok: true, questions: result.questions, intakeBatchCode: S12_BINDING.intakeBatchCode };
+}
+
+const COLUMNS = "id, role, label, description, field_type, options, required, sort_order";
+
+async function loadOne(client: Client, intakeBatchId: string, id: string) {
+  const { data, error } = await client
+    .from("application_form_questions")
+    .select(COLUMNS)
+    .eq("id", id)
+    .eq("intake_batch_id", intakeBatchId)
+    .is("archived_at", null)
+    .maybeSingle();
+  if (error || !data) return null;
+  return rowToQuestion(data as Record<string, unknown>);
+}
+
+function draftColumns(draft: QuestionDraft) {
+  return {
+    label: draft.label,
+    description: draft.description,
+    field_type: draft.fieldType,
+    options: draft.options,
+    required: draft.required
+  };
+}
+
+export async function createFormQuestion(draft: QuestionDraft): Promise<{ ok: boolean; message: string }> {
+  const g = await gate();
+  if (!g.ok) return g;
+  const existing = await readActiveRows(g.client, g.intakeBatchId, draft.role);
+  if (!existing.ok) return { ok: false, message: "Không đọc được danh sách câu hỏi." };
+  const nextOrder = existing.questions.reduce((max, q) => Math.max(max, q.sortOrder), 0) + 10;
+  const now = new Date().toISOString();
+  const { data, error } = await g.client
+    .from("application_form_questions")
+    .insert({
+      intake_batch_id: g.intakeBatchId,
+      role: draft.role,
+      ...draftColumns(draft),
+      sort_order: nextOrder,
+      created_at: now,
+      updated_at: now,
+      created_by: g.adminId,
+      updated_by: g.adminId
+    })
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    log("create", error);
+    return { ok: false, message: "Không thêm được câu hỏi." };
+  }
+  await writeAdminAudit(g.client, {
+    actionType: AUDIT_ACTION,
+    beforeData: null,
+    afterData: { form_question: { op: "create", id: (data as { id?: string } | null)?.id ?? null, ...draft } }
+  });
+  return { ok: true, message: "Đã thêm câu hỏi. Chỉ áp cho đơn nộp từ bây giờ." };
+}
+
+export async function updateFormQuestion(id: string, draft: QuestionDraft): Promise<{ ok: boolean; message: string }> {
+  const g = await gate();
+  if (!g.ok) return g;
+  const before = await loadOne(g.client, g.intakeBatchId, id);
+  if (!before) return { ok: false, message: "Không tìm thấy câu hỏi (có thể đã bị xoá)." };
+  if (before.role !== draft.role) return { ok: false, message: "Không đổi được câu hỏi sang form khác." };
+  const { error } = await g.client
+    .from("application_form_questions")
+    .update({ ...draftColumns(draft), updated_at: new Date().toISOString(), updated_by: g.adminId })
+    .eq("id", id)
+    .eq("intake_batch_id", g.intakeBatchId)
+    .is("archived_at", null);
+  if (error) {
+    log("update", error);
+    return { ok: false, message: "Không lưu được câu hỏi." };
+  }
+  await writeAdminAudit(g.client, {
+    actionType: AUDIT_ACTION,
+    beforeData: { form_question: before },
+    afterData: { form_question: { op: "update", id, ...draft } }
+  });
+  return { ok: true, message: "Đã lưu. Đơn đã nộp giữ nguyên câu hỏi và câu trả lời cũ." };
+}
+
+/** Xoá mềm: câu hỏi biến khỏi form mới; đơn cũ vẫn giữ bản chụp. */
+export async function archiveFormQuestion(id: string): Promise<{ ok: boolean; message: string }> {
+  const g = await gate();
+  if (!g.ok) return g;
+  const before = await loadOne(g.client, g.intakeBatchId, id);
+  if (!before) return { ok: false, message: "Không tìm thấy câu hỏi (có thể đã bị xoá)." };
+  const now = new Date().toISOString();
+  const { error } = await g.client
+    .from("application_form_questions")
+    .update({ archived_at: now, updated_at: now, updated_by: g.adminId })
+    .eq("id", id)
+    .eq("intake_batch_id", g.intakeBatchId);
+  if (error) {
+    log("archive", error);
+    return { ok: false, message: "Không xoá được câu hỏi." };
+  }
+  await writeAdminAudit(g.client, {
+    actionType: AUDIT_ACTION,
+    beforeData: { form_question: before },
+    afterData: { form_question: { op: "archive", id } }
+  });
+  return { ok: true, message: "Đã xoá câu hỏi khỏi form. Câu trả lời trong các đơn cũ vẫn còn nguyên." };
+}
+
+export async function moveFormQuestion(id: string, direction: "up" | "down"): Promise<{ ok: boolean; message: string }> {
+  const g = await gate();
+  if (!g.ok) return g;
+  const all = await readActiveRows(g.client, g.intakeBatchId);
+  if (!all.ok) return { ok: false, message: "Không đọc được danh sách câu hỏi." };
+  const plan = planQuestionMove(all.questions, id, direction);
+  if (!plan) return { ok: true, message: "Câu hỏi đã ở đầu / cuối." };
+  const now = new Date().toISOString();
+  for (const entry of plan) {
+    const { error } = await g.client
+      .from("application_form_questions")
+      .update({ sort_order: entry.sortOrder, updated_at: now, updated_by: g.adminId })
+      .eq("id", entry.id)
+      .eq("intake_batch_id", g.intakeBatchId);
+    if (error) {
+      log("move", error);
+      return { ok: false, message: "Không đổi được thứ tự. Thử lại." };
+    }
+  }
+  await writeAdminAudit(g.client, {
+    actionType: AUDIT_ACTION,
+    afterData: { form_question: { op: "move", id, direction } }
+  });
+  return { ok: true, message: "Đã đổi thứ tự." };
+}

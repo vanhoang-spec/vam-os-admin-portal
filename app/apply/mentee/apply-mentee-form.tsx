@@ -7,6 +7,8 @@ import { AutosaveContext, AutosaveRegistryContext } from "../_components/form-pr
 import { useApplyAutosave } from "../_components/use-apply-autosave";
 import { ApplyDraftNotice } from "../_components/draft-notice";
 import { MenteeSupportContacts } from "../_components/mentee-support-contacts";
+import { CustomQuestionsSection } from "../_components/custom-questions-section";
+import type { FormQuestion } from "@/lib/application-form-questions-core";
 import { DEFAULT_APPLICATION_FORM_TEXTS, type ApplicationFormTexts } from "@/lib/application-form-text-core";
 import {
   ApplicationForm,
@@ -46,11 +48,14 @@ const {
 
 export function ApplyMenteeForm({
   applyToken,
-  texts = DEFAULT_APPLICATION_FORM_TEXTS
+  texts = DEFAULT_APPLICATION_FORM_TEXTS,
+  customQuestions = []
 }: {
   applyToken?: string | null;
   /** Chữ admin sửa được — xem lib/application-form-text-core.ts. */
   texts?: ApplicationFormTexts;
+  /** Câu hỏi bổ sung (VAM00047). */
+  customQuestions?: readonly FormQuestion[];
 }) {
   // The action no longer redirects. It returns a state carrying
   // `applicationId` on a confirmed create, which is the only signal that
@@ -314,6 +319,8 @@ export function ApplyMenteeForm({
           rows={3}
         />
       </FormSection>
+
+      <CustomQuestionsSection questions={customQuestions} />
 
       <FormSection
         title="Xác nhận cách UEH Mentoring hoạt động"
