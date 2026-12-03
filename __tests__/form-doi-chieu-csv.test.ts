@@ -32,6 +32,7 @@ beforeEach(() => {
         rosterSize: 2,
         submitted: [{ person: { name: "An", emails: ["an@gmail.com"], phones: [] }, matchedBy: "phone", submissions: [{ createdAt: "2026-10-25T01:00:00Z" }, { createdAt: "2026-10-24T01:00:00Z" }] }],
         notSubmitted: [{ name: "Chưa Nộp", emails: ["chua@gmail.com"], phones: ["0912345678"] }],
+        review: [{ submission: { name: "vy", emails: ["vy@yahoo.com"], phones: [], createdAt: "2026-10-25T02:30:00Z" }, candidates: [{ person: { name: "Yến Vy" }, name: "khop", email: "khac", phone: "thieu" }] }],
         outsiders: [{ submission: { name: "loan", emails: ["loan@yahoo.com"], phones: [], createdAt: "2026-10-25T02:00:00Z" }, note: "là mentor" }]
       }
     }
@@ -57,9 +58,10 @@ describe("CSV đối chiếu", () => {
     // BOM đầu file (mã 0xFEFF) để Excel đọc đúng tiếng Việt; bỏ đi trước khi tách dòng.
     const lines = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).trim().split(/\r?\n/);
     expect(lines[0]).toContain("Nhóm");
-    expect(lines.slice(1).map((l) => l.split(",")[0].replace(/"/g, ""))).toEqual(["Chưa nộp", "Đã nộp", "Ngoài danh sách"]);
+    expect(lines.slice(1).map((l) => l.split(",")[0].replace(/"/g, ""))).toEqual(["Chưa nộp", "Đã nộp", "Cần xem xét", "Ngoài danh sách"]);
     expect(text).toContain("Số điện thoại");
     expect(lines[2]).toContain(',"2",');
+    expect(lines[3]).toContain("Yến Vy: họ tên khớp, email khác, SĐT thiếu");
     expect(res.headers.get("content-disposition")).toContain("doi-chieu-2411bbb8defd-mentee-UEHM-S12.csv");
   });
 

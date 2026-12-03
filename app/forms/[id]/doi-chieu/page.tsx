@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ErrorBox, KpiCard, PageHeader, SimpleTable } from "@/components/ui";
 import { CUSTOM_FORMS_PATH } from "@/lib/custom-form-core";
-import { MATCHED_BY_LABELS, ROSTER_CHECK_ROLES, ROSTER_CHECK_ROLE_LABELS } from "@/lib/form-roster-check-core";
+import { describeCandidate, MATCHED_BY_LABELS, ROSTER_CHECK_ROLES, ROSTER_CHECK_ROLE_LABELS } from "@/lib/form-roster-check-core";
 import { checkFormRoster, parseRosterRole } from "@/lib/form-roster-check";
 import { formatDateTime } from "@/lib/utils";
 
@@ -48,6 +48,13 @@ export default async function CustomFormRosterCheckPage(props: {
     at: formatDateTime(o.submission.createdAt),
     note: o.note
   }));
+  const reviewRows = result.review.map((r) => ({
+    name: r.submission.name,
+    email: r.submission.emails.join(", "),
+    phone: r.submission.phones.join(", "),
+    at: formatDateTime(r.submission.createdAt),
+    candidates: r.candidates.map(describeCandidate)
+  }));
 
   return (
     <div className="grid gap-4">
@@ -84,10 +91,16 @@ export default async function CustomFormRosterCheckPage(props: {
         </a>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" data-testid="roster-check-kpis">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5" data-testid="roster-check-kpis">
         <KpiCard label={`${roleLabel} chính thức`} value={result.rosterSize} helper={`Mùa ${seasonCode}`} />
         <KpiCard label="Đã nộp" value={result.submitted.length} tone="success" helper={`${pct}% danh sách`} />
         <KpiCard label="Chưa nộp" value={result.notSubmitted.length} tone={result.notSubmitted.length ? "warning" : "default"} />
+        <KpiCard
+          label="Cần xem xét"
+          value={result.review.length}
+          tone={result.review.length ? "warning" : "default"}
+          helper="Trùng một phần thông tin"
+        />
         <KpiCard
           label="Người nộp ngoài danh sách"
           value={result.outsiders.length}
@@ -105,6 +118,34 @@ export default async function CustomFormRosterCheckPage(props: {
             { key: "name", label: "Họ và tên" },
             { key: "email", label: "Email" },
             { key: "phone", label: "Số điện thoại", nowrap: true }
+          ]}
+        />
+      </section>
+
+      <section className="grid gap-2" data-testid="roster-review">
+        <h2 className="text-base font-semibold text-vam-ink">Cần xem xét ({result.review.length})</h2>
+        <p className="text-xs text-slate-600">
+          Người nộp trùng một phần thông tin với {roleLower} trong danh sách (chỉ trùng họ tên, hoặc email/SĐT trùng nhiều người). Chưa
+          tính là đã nộp; mọi ứng viên nghi trùng được liệt kê để người xem tự đối chiếu.
+        </p>
+        <SimpleTable
+          rows={reviewRows}
+          columns={[
+            { key: "name", label: "Họ tên trên form" },
+            { key: "email", label: "Email trên form" },
+            { key: "phone", label: "SĐT trên form", nowrap: true },
+            { key: "at", label: "Gửi lúc", nowrap: true },
+            {
+              key: "candidates",
+              label: "Ứng viên nghi trùng (trường khớp / khác / thiếu)",
+              render: (row) => (
+                <ul className="grid gap-1">
+                  {row.candidates.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              )
+            }
           ]}
         />
       </section>
@@ -139,8 +180,8 @@ export default async function CustomFormRosterCheckPage(props: {
       </section>
 
       <p className="text-xs text-slate-600">
-        Cách khớp: email (email trong hồ sơ hoặc email trên đơn mùa {seasonCode}) → số điện thoại → họ tên bỏ dấu. Khớp theo họ tên
-        chỉ khi đúng một người trong danh sách mang tên đó, và ghi “cần xem lại”. Người nộp dùng email/SĐT của một{" "}
+        Cách khớp: email (email trong hồ sơ hoặc email trên đơn mùa {seasonCode}) → số điện thoại (mỗi thứ phải trỏ đúng một người). Chỉ trùng họ tên,
+        hoặc email/SĐT trùng nhiều người, thì vào “Cần xem xét”. Người nộp dùng email/SĐT của một{" "}
         {role === "mentee" ? "mentor" : "mentee"} nằm ở “ngoài danh sách”, không tính là đã nộp.
       </p>
     </div>

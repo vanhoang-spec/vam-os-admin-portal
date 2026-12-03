@@ -31,7 +31,16 @@ beforeEach(() => {
         rosterSize: 4,
         submitted: [
           { person: person("p1", "Nguyễn Văn An", "an@gmail.com"), matchedBy: "email", submissions: [{ responseId: "r1", createdAt: "2026-10-25T01:00:00Z" }] },
-          { person: person("p2", "Trần Lương Yến Vy", "vy@gmail.com"), matchedBy: "name", submissions: [{ responseId: "r2", createdAt: "2026-10-25T02:00:00Z" }] }
+          { person: person("p2", "Trần Lương Yến Vy", "vy@gmail.com"), matchedBy: "phone", submissions: [{ responseId: "r2", createdAt: "2026-10-25T02:00:00Z" }] }
+        ],
+        review: [
+          {
+            submission: { responseId: "r5", createdAt: "2026-10-25T04:00:00Z", name: "Le Van Chua", emails: ["khac@yahoo.com"], phones: [] },
+            candidates: [
+              { person: person("p3", "Lê Văn Chưa", "chua@gmail.com"), name: "khop", email: "khac", phone: "thieu" },
+              { person: person("p4", "Phạm Cũng Chưa", "cungchua@gmail.com"), name: "khac", email: "khop", phone: "thieu" }
+            ]
+          }
         ],
         notSubmitted: [person("p3", "Lê Văn Chưa", "chua@gmail.com"), person("p4", "Phạm Cũng Chưa", "cungchua@gmail.com")],
         outsiders: [
@@ -51,7 +60,7 @@ const section = (html: string, testId: string) => {
 };
 
 describe("trang đối chiếu", () => {
-  it("bốn con số; mỗi người nằm đúng nhóm của mình", async () => {
+  it("năm con số; mỗi người nằm đúng nhóm của mình", async () => {
     const html = await render();
     expect(section(html, "roster-check-kpis").length).toBeGreaterThan(0);
     const kpis = html.slice(html.indexOf('data-testid="roster-check-kpis"'), html.indexOf('data-testid="roster-not-submitted"'));
@@ -61,7 +70,11 @@ describe("trang đối chiếu", () => {
     expect(section(html, "roster-not-submitted")).toContain("Lê Văn Chưa");
     expect(section(html, "roster-not-submitted")).not.toContain("Nguyễn Văn An");
     expect(section(html, "roster-submitted")).toContain("Nguyễn Văn An");
-    expect(section(html, "roster-submitted")).toContain("Họ tên — cần xem lại");
+    expect(section(html, "roster-submitted")).not.toContain("Le Van Chua");
+    const review = section(html, "roster-review");
+    expect(review).toContain("Cần xem xét (1)");
+    expect(review).toContain("Lê Văn Chưa: họ tên khớp, email khác, SĐT thiếu");
+    expect(review).toContain("Phạm Cũng Chưa: họ tên khác, email khớp, SĐT thiếu");
     expect(section(html, "roster-outsiders")).toContain("không phải mentee");
     expect(section(html, "roster-outsiders")).not.toContain("Lê Văn Chưa");
   });
