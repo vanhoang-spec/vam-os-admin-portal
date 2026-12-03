@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Card, ErrorBox, PageHeader } from "@/components/ui";
 import { getCurrentAdminUser } from "@/lib/admin-auth";
 import { APPLICATION_FORM_TEXTS_PATH } from "@/lib/application-form-text-core";
+import { APPLICATION_FORM_QUESTIONS_PATH } from "@/lib/application-form-questions-core";
 import { SUBMISSION_BONUS_PATH } from "@/lib/submission-bonus-core";
 import {
   readApplicationFormControls,
@@ -140,6 +141,22 @@ export default async function SeasonsFormsPage() {
             className="mt-3 inline-flex w-fit items-center rounded-md border border-vam-line bg-white px-3 py-2 text-sm font-medium text-vam-green hover:bg-vam-mint"
           >
             Sửa chữ trên form →
+          </Link>
+        </Card>
+      ) : null}
+
+      {admin.role === "admin" ? (
+        <Card className="mt-6">
+          <h2 className="text-lg font-semibold text-vam-ink">Câu hỏi trên form</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Thêm, sửa, xoá, đổi thứ tự câu hỏi bổ sung trên form mentor và mentee. Chỉ Admin có quyền full_access của
+            mùa. Thay đổi chỉ áp cho đơn nộp mới; đơn đã nộp giữ nguyên câu hỏi và câu trả lời.
+          </p>
+          <Link
+            href={APPLICATION_FORM_QUESTIONS_PATH}
+            className="mt-3 inline-flex w-fit items-center rounded-md border border-vam-line bg-white px-3 py-2 text-sm font-medium text-vam-green hover:bg-vam-mint"
+          >
+            Sửa câu hỏi trên form →
           </Link>
         </Card>
       ) : null}
