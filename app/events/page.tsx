@@ -240,6 +240,14 @@ export default async function EventsPage(props: { searchParams?: Promise<{
                 Tạo sự kiện
               </Link>
             ) : null}
+            {allowEdit ? (
+              <Link
+                href="/events/black-list"
+                className="inline-flex w-fit items-center justify-center rounded-md border border-vam-line bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Black list
+              </Link>
+            ) : null}
           </div>
         </form>
       </Card>
