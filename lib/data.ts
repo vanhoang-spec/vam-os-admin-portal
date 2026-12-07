@@ -544,6 +544,20 @@ export async function getPeople(scope?: ScopeFilter, explicitPersonIds?: string[
   return { data, error: null };
 }
 
+/** VAM00050: membership mentor/mentee trong phạm vi mùa admin được xem, để lọc Cộng đồng VAM. */
+export async function getPeopleSeasonMemberships(scope?: ScopeFilter) {
+  const columns = "id,person_id,season_id,role,status";
+  if (hasSeasonScope(scope) && !scope?.allowedSeasonIds?.length) return { data: [] as JsonRecord[], error: null };
+  const result = hasSeasonScope(scope)
+    ? await selectInChunks<JsonRecord>("person_season_memberships", "season_id", scope!.allowedSeasonIds!, columns)
+    : await selectAllTable<JsonRecord>("person_season_memberships", columns);
+  if (result.error) {
+    logDataError("person_season_memberships.people", result.error);
+    return { data: [] as JsonRecord[], error: `${VI_ERROR} (person_season_memberships)` };
+  }
+  return { data: result.data, error: null };
+}
+
 export async function getMentorProfiles(scope?: ScopeFilter, explicitPersonIds?: string[]) {
   const { personIds, error: scopeError } = await getScopedPersonIds(scope);
   if (scopeError) return { data: [] as MentorProfile[], error: scopeError };
