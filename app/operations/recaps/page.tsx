@@ -2,7 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { EmptyState, ErrorBox, ExternalLinkButton, PageHeader, SimpleTable } from "@/components/ui";
 import { getCurrentAdminUser } from "@/lib/admin-auth";
-import { getOperationsData, keyById } from "@/lib/data";
+import { recapEffectiveDate } from "@/lib/bulk-mail-recap-notice-core";
+import { getOperationsData, getRecapRecordedDates, keyById } from "@/lib/data";
 import { displayMemberCode } from "@/lib/member-code-core";
 import { canBrowseOperations, canSendBulkEmail } from "@/lib/permissions";
 import { canReadSeason, getAdminScopeContext } from "@/lib/program-scope";
@@ -17,7 +18,7 @@ import {
 } from "@/lib/recap-list-core";
 import { resolveSeasonContext, SeasonAccessDeniedError } from "@/lib/season-context";
 import type { MentoringRecap, Person } from "@/lib/types";
-import { displayText, formatDate, formatMonthVN } from "@/lib/utils";
+import { displayText, formatDate } from "@/lib/utils";
 
 const PAGE_SIZE = 50;
 
@@ -77,9 +78,21 @@ export default async function AllRecapsPage(props: { searchParams?: Promise<Para
   const peopleById = keyById(data.people.data);
   const legacyCodeByPerson = new Map(data.mentees.data.filter((p) => p.person_id).map((p) => [p.person_id, p.mentee_code]));
   const season = data.seasons.data.find((row) => row.code === SEASON_CODE);
-  const allRows: Row[] = data.recaps.data
-    .filter((recap) => (season?.id ? recap.season_id === season.id : true))
+  const seasonRecaps = data.recaps.data.filter((recap) => (season?.id ? recap.season_id === season.id : true));
+  const dates = await getRecapRecordedDates(seasonRecaps.map((recap) => String(recap.id)));
+  const datesById = new Map(dates.data.map((row) => [row.id, row]));
+  const allRows: Row[] = seasonRecaps
     .map((recap) => {
+      const stored = datesById.get(String(recap.id));
+      // VAM00049: cùng quy tắc "ngày ghi nhận" với mail thông báo recap (VAM00044).
+      const recorded = recapEffectiveDate({
+        menteePersonId: recap.mentee_person_id ?? null,
+        meetingDate: recap.meeting_date ?? null,
+        status: String(recap.status ?? ""),
+        capturedBy: recap.captured_by ?? null,
+        createdAt: stored?.created_at ?? null,
+        postedDate: stored?.posted_date ?? null
+      }).date;
       const mentee = recap.mentee_person_id ? peopleById.get(recap.mentee_person_id) : undefined;
       const mentor = recap.mentor_person_id ? peopleById.get(recap.mentor_person_id) : undefined;
       const memberCode = displayMemberCode(mentee?.member_code, recap.mentee_person_id ? legacyCodeByPerson.get(recap.mentee_person_id) : null);
@@ -96,22 +109,27 @@ export default async function AllRecapsPage(props: { searchParams?: Promise<Para
       ]
         .filter(Boolean)
         .join(" ");
-      return { ...recap, id: String(recap.id), mentee, mentor, memberCode, searchText } as Row;
+      return { ...recap, id: String(recap.id), mentee, mentor, memberCode, searchText, recorded_date: recorded } as Row;
     })
     .sort((a, b) => String(b.meeting_date ?? "").localeCompare(String(a.meeting_date ?? "")));
 
   const params = parseRecapListParams(searchParams);
+  // Không đọc được ngày đăng thì không lọc theo thời gian: lọc bằng ngày thay thế sẽ ra số sai mà không ai biết.
+  if (dates.error) {
+    params.from = "";
+    params.to = "";
+  }
   const { rows, groupCounts } = filterRecapList(allRows, params);
   const { items, page, pageCount } = paginate(rows, params.page, PAGE_SIZE);
 
-  const monthOptions = Array.from(new Set(allRows.map((r) => r.meeting_month).filter((m): m is string => Boolean(m)))).sort((a, b) => b.localeCompare(a));
   const statusOptions = Array.from(new Set(allRows.map((r) => statusKey(r.status)))).sort();
 
   const hrefFor = (nextPage: number) => {
     const qs = new URLSearchParams();
     if (seasonParam) qs.set("season", seasonParam);
     if (params.q) qs.set("q", params.q);
-    params.months.forEach((m) => qs.append("month", m));
+    if (params.fromText) qs.set("from", params.fromText);
+    if (params.toText) qs.set("to", params.toText);
     params.statuses.forEach((s) => qs.append("status", s));
     params.groups.forEach((g) => qs.append("group", g));
     if (nextPage > 1) qs.set("page", String(nextPage));
@@ -163,15 +181,21 @@ export default async function AllRecapsPage(props: { searchParams?: Promise<Para
           </div>
         </fieldset>
         <fieldset>
-          <legend className="mb-1 font-medium text-vam-ink">Tháng</legend>
+          <legend className="mb-1 font-medium text-vam-ink">Ngày ghi nhận</legend>
           <div className="flex flex-wrap gap-3">
-            {monthOptions.map((month) => (
-              <label key={month} className="inline-flex items-center gap-1.5">
-                <input type="checkbox" name="month" value={month} defaultChecked={params.months.includes(month)} />
-                {formatMonthVN(month)}
+            {(
+              [
+                ["from", "Từ ngày", params.fromText],
+                ["to", "Đến ngày", params.toText]
+              ] as const
+            ).map(([name, label, value]) => (
+              <label key={name} className="inline-flex items-center gap-1.5">
+                {label}
+                <input type="text" inputMode="numeric" name={name} defaultValue={value} placeholder="DD/MM/YYYY" className="w-32 rounded-md border border-vam-line px-2 py-1.5" />
               </label>
             ))}
           </div>
+          <p className="mt-1 text-xs text-slate-500">Tính cả hai đầu. Ghi nhận theo ngày đăng bài; recap chưa có ngày đăng thì tính theo ngày gặp. Để trống để xem tất cả.</p>
         </fieldset>
         <fieldset>
           <legend className="mb-1 font-medium text-vam-ink">Trạng thái</legend>
@@ -194,6 +218,9 @@ export default async function AllRecapsPage(props: { searchParams?: Promise<Para
         </div>
       </form>
 
+      {params.dateError ? <ErrorBox message={params.dateError} /> : null}
+      {dates.error ? <ErrorBox message={`${dates.error}. Tạm thời không lọc được theo thời gian.`} /> : null}
+
       <p className="mb-2 text-sm text-slate-600">
         Tổng kết quả: <strong>{rows.length}</strong> recap (trên {allRows.length} recap của mùa).
       </p>
@@ -203,6 +230,7 @@ export default async function AllRecapsPage(props: { searchParams?: Promise<Para
           rows={items}
           columns={[
             { key: "meeting_date", label: "Ngày gặp", render: (row) => formatDate(row.meeting_date) },
+            { key: "recorded_date", label: "Ngày ghi nhận", render: (row) => formatDate(row.recorded_date) },
             { key: "memberCode", label: "Mã thành viên", render: (row) => row.memberCode ?? "-" },
             { key: "mentee", label: "Mentee", render: (row) => displayText(row.mentee?.full_name ?? row.mentee?.email_primary) },
             { key: "mentor", label: "Mentor", render: (row) => displayText(row.mentor?.full_name ?? row.mentor?.email_primary) },

@@ -1239,6 +1239,21 @@ async function withMenteeMemberCodes<
   return { ...result, people: { ...result.people, data: people } };
 }
 
+/**
+ * VAM00049: ngày đăng + ngày tạo của các recap đang xem. Đọc riêng vì RPC `get_operations_dashboard_data`
+ * không trả hai cột này, và sửa hàm SQL là phải áp migration.
+ */
+export async function getRecapRecordedDates(ids: string[]) {
+  const { data, error } = await selectInChunks<{ id: string; posted_date: string | null; created_at: string | null }>(
+    "mentoring_recaps",
+    "id",
+    ids,
+    "id,posted_date,created_at"
+  );
+  if (error) logDataError("mentoring_recaps.recordedDates", error);
+  return { data, error: error ? `${VI_ERROR} (mentoring_recaps: ngày ghi nhận)` : null };
+}
+
 export async function getOperationsData(
   scope?: ScopeFilter,
   seasonCode = SEASON_CONFIG.CURRENT_OPERATING_SEASON_CODE
