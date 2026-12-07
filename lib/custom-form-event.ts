@@ -1,4 +1,5 @@
 import "server-only";
+import { BLACKLIST_BLOCKED_MESSAGE, isBlacklistError } from "@/lib/event-blacklist-core";
 
 /**
  * Form tùy chỉnh ↔ Sự kiện (đề xuất VAM00008, 30/10/2026).
@@ -190,6 +191,7 @@ export async function submitEventLinkedForm(input: {
 
   // VAM00028: giới hạn trigger đã áp (của cả chuỗi), để câu báo nói đúng số đó.
   let reachedLimit: RegistrationLimit | null = null;
+  let blacklisted = false;
   const register = async (): Promise<RegisterResult> => {
     const { data: people, error: peopleError } = await client
       .from("people")
@@ -228,6 +230,11 @@ export async function submitEventLinkedForm(input: {
     });
     // VAM00015: email này đã đăng ký đủ số lần chuỗi sự kiện cho phép. Trigger ở database ném lỗi
     // giữa lúc hàm ghi đăng ký; đổi nó thành một câu trả lời, không phải "hệ thống đang bận".
+    // VAM00045: mentee đang trong black list của sự kiện này.
+    if (isBlacklistError(error)) {
+      blacklisted = true;
+      return { status: "limit_reached" };
+    }
     if (isRegistrationLimitError(error)) {
       reachedLimit = registrationLimitFromError(error);
       return { status: "limit_reached" };
@@ -252,6 +259,7 @@ export async function submitEventLinkedForm(input: {
     if (status === "event_full") return fail(EVENT_FORM_MESSAGES.eventFull);
     if (status === "form_full") return fail(EVENT_FORM_MESSAGES.formFull);
     if (status === "event_closed") return fail(EVENT_FORM_MESSAGES.eventClosed);
+    if (status === "limit_reached" && blacklisted) return fail(BLACKLIST_BLOCKED_MESSAGE);
     if (status === "limit_reached") return fail(registrationLimitReachedMessage(reachedLimit ?? readRegistrationLimit(event as Row)));
     if (status !== "inserted" && status !== "existing") throw new Error(`register returned ${status}`);
     return null;
