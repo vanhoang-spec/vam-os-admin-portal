@@ -69,6 +69,8 @@ export function filterRecapList<T extends RecapListRow>(rows: T[], filter: Recap
     if (filter.from && String(row.recorded_date) < filter.from) continue;
     if (filter.to && String(row.recorded_date) > filter.to) continue;
     if (statuses.size && !statuses.has(statusKey(row.status))) continue;
+    // VAM00048: recap đã xoá (xoá mềm) chỉ hiện khi admin chủ động lọc trạng thái "deleted".
+    if (!statuses.has("deleted") && statusKey(row.status) === "deleted") continue;
     const group = meetingGroupOf(row.meeting_type);
     groupCounts[group] += 1;
     if (groups.size && !groups.has(group)) continue;
