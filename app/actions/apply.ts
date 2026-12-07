@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { collectCustomAnswers, CUSTOM_ANSWERS_PAYLOAD_KEY, type FormQuestionRole } from "@/lib/application-form-questions-core";
+import { getActiveFormQuestions } from "@/lib/application-form-questions-read";
 import { evaluateApplyGate } from "@/lib/apply-gate";
 import {
   submitPilotApplication,
@@ -30,6 +32,31 @@ import { mentorMeetingFormatsForSubmission } from "@/lib/mentor-intake-content";
 
 const SEASON_CODE = SEASON_CONFIG.CURRENT_APPLICATION_SEASON_CODE;
 const INTAKE_BATCH_CODE = SEASON_CONFIG.CURRENT_APPLICATION_BATCH_CODE;
+
+/**
+ * VAM00047: câu hỏi bổ sung. Đọc lại danh sách câu ĐANG HIỆN ở server (không tin
+ * form gửi lên), kiểm bắt buộc, rồi lưu câu trả lời KÈM bản chụp câu hỏi vào
+ * raw_payload — sửa / xoá câu hỏi về sau không đụng được đơn này.
+ * Trả về trạng thái lỗi nếu thiếu, null nếu ổn.
+ */
+async function customAnswersFor(
+  role: FormQuestionRole,
+  formData: FormData,
+  rawPayload: Record<string, unknown>
+): Promise<ApplyActionState | null> {
+  const questions = await getActiveFormQuestions(role);
+  if (questions.length === 0) return null;
+  const collected = collectCustomAnswers(questions, formData);
+  if (!collected.ok) {
+    return {
+      ok: false,
+      message: collected.message,
+      fieldErrors: [{ name: collected.fieldName, label: collected.fieldLabel }]
+    };
+  }
+  if (collected.answers.length > 0) rawPayload[CUSTOM_ANSWERS_PAYLOAD_KEY] = collected.answers;
+  return null;
+}
 
 function formText(formData: FormData, key: string): string {
   return String(formData.get(key) ?? "").trim();
@@ -317,6 +344,8 @@ export async function submitMentorApplicationAction(
         fieldErrors: [{ name: otherDetails.fieldName, label: otherDetails.fieldLabel }]
       };
     }
+    const customAnswers = await customAnswersFor("mentor", formData, rawPayload);
+    if (customAnswers) return customAnswers;
     const commitmentValidation = validateMentorCommitments({
       totalWorkYears,
       peopleManagementYears,
@@ -564,6 +593,8 @@ export async function submitMenteeApplicationAction(
         fieldErrors: [{ name: otherDetails.fieldName, label: otherDetails.fieldLabel }]
       };
     }
+    const customAnswers = await customAnswersFor("mentee", formData, rawPayload);
+    if (customAnswers) return customAnswers;
     const commitmentValidation = validateMenteeCommitments({
       acceptedKeys: acceptedAcknowledgementKeys("mentee", formData),
       activeReading

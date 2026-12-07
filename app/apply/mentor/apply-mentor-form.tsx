@@ -10,6 +10,8 @@ import { ApplyDraftNotice } from "../_components/draft-notice";
 import { draftText } from "@/lib/autosave";
 import { MentorProfileIntro } from "../_components/mentor-profile-intro";
 import { MentorSupportContacts } from "../_components/mentor-support-contacts";
+import { CustomQuestionsSection } from "../_components/custom-questions-section";
+import type { FormQuestion } from "@/lib/application-form-questions-core";
 import { DEFAULT_APPLICATION_FORM_TEXTS, type ApplicationFormTexts } from "@/lib/application-form-text-core";
 import { MENTOR_MEETING_FORMAT_OPTIONS, MENTOR_PROGRAM_OPTIONS, MENTOR_UNIVERSITY_OPTIONS, MENTOR_FUNCTION_OPTIONS, MENTOR_INDUSTRY_OPTIONS } from "@/lib/mentor-intake-content";
 import {
@@ -52,11 +54,14 @@ const {
 
 export function ApplyMentorForm({
   applyToken,
-  texts = DEFAULT_APPLICATION_FORM_TEXTS
+  texts = DEFAULT_APPLICATION_FORM_TEXTS,
+  customQuestions = []
 }: {
   applyToken?: string | null;
   /** Chữ admin sửa được — xem lib/application-form-text-core.ts. */
   texts?: ApplicationFormTexts;
+  /** Câu hỏi bổ sung (VAM00047). */
+  customQuestions?: readonly FormQuestion[];
 }) {
   // The action no longer redirects. It returns a state carrying
   // `applicationId` on a confirmed create, which is the only signal that
@@ -83,6 +88,7 @@ export function ApplyMentorForm({
       formAction={formAction}
       applyToken={applyToken}
       texts={texts}
+      customQuestions={customQuestions}
     />
   );
 }
@@ -105,13 +111,15 @@ function MentorFormBody({
   state,
   formAction,
   applyToken,
-  texts
+  texts,
+  customQuestions
 }: {
   autosave: ReturnType<typeof useApplyAutosave>;
   state: ApplyActionState;
   formAction: (formData: FormData) => void;
   applyToken?: string | null;
   texts: ApplicationFormTexts;
+  customQuestions: readonly FormQuestion[];
 }) {
   const draft = autosave.draftData;
   const seededNumber = (name: string) => {
@@ -357,6 +365,8 @@ function MentorFormBody({
           rows={3}
         />
       </FormSection>
+
+      <CustomQuestionsSection questions={customQuestions} />
 
       <FormSection
         title="Xác nhận điều kiện và cam kết tham gia"

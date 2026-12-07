@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CUSTOM_ANSWERS_PAYLOAD_KEY, readCustomAnswerSnapshots } from "@/lib/application-form-questions-core";
 import { ApplicationAnswerCard } from "@/components/application-answer-card";
 import { normalizeAppliedRole } from "@/lib/recruitment-permissions-core";
 import { Card, DetailGrid, EmptyState, ErrorBox, ExternalLinkButton, PageHeader, SimpleTable } from "@/components/ui";
@@ -244,9 +245,15 @@ export default async function ApplicationDetailPage(props: { params: Promise<{ i
     const payload = application.data.raw_payload;
     if (!payload || typeof payload !== "object") return [];
     return Object.entries(payload)
+      .filter(([k]) => k !== CUSTOM_ANSWERS_PAYLOAD_KEY)
       .filter(([, v]) => v !== null && v !== undefined && v !== "")
       .map(([k, v]): [string, string] => [k, Array.isArray(v) ? (v as string[]).join(", ") : String(v)]);
   })();
+
+  // VAM00047: đọc bản chụp lúc nộp, không đọc bảng câu hỏi hiện tại — câu đã xoá / đã đổi vẫn hiện đúng.
+  const customAnswerRows = readCustomAnswerSnapshots(application.data.raw_payload).map(
+    ({ label, answer }): [string, string] => [label, answer]
+  );
 
   const reviews: ApplicationReview[] = reviewsResult.data ?? [];
 
@@ -937,6 +944,13 @@ export default async function ApplicationDetailPage(props: { params: Promise<{ i
           <Card>
             <h2 className="mb-3 text-base font-semibold text-vam-ink">Nội dung form đăng ký</h2>
             <DetailGrid rows={rawPayloadEntries} />
+          </Card>
+        )}
+
+        {customAnswerRows.length > 0 && (
+          <Card>
+            <h2 className="mb-3 text-base font-semibold text-vam-ink">Câu hỏi bổ sung</h2>
+            <DetailGrid rows={customAnswerRows} />
           </Card>
         )}
 
