@@ -7,8 +7,12 @@
  * Khớp người nộp với danh sách theo thứ tự tin cậy:
  *   1. Email — email trong hồ sơ, hoặc email trên đơn mùa đó (người nộp hay dùng email khác).
  *   2. Số điện thoại — đã chuẩn hoá (+84 / 84 → 0, bỏ khoảng trắng và dấu).
- *   3. Họ tên bỏ dấu — CHỈ khi đúng một người trong danh sách mang tên đó, và gắn cờ "cần xem lại":
- *      hai bạn trùng tên là chuyện thường, một lần khớp nhầm là báo "đã nộp" cho người chưa nộp.
+ *   Email/SĐT phải trỏ tới ĐÚNG MỘT người mới tính là khớp chắc chắn ("đã nộp").
+ *
+ * VAM00040: dòng chỉ trùng MỘT PHẦN (chỉ trùng họ tên, hoặc email/SĐT trùng nhiều người cùng lúc)
+ * không còn bị xếp vào "đã nộp" — chúng vào nhóm "Cần xem xét", liệt kê ĐỦ mọi ứng viên nghi trùng
+ * kèm từng trường khớp / khác / thiếu. Không tự chọn một ứng viên. Người được nêu là ứng viên vẫn ở
+ * "chưa nộp" cho tới khi có người duyệt (đợt 2).
  *
  * Email/SĐT khớp một người ở VAI KIA (vd. mentor nộp form mentee) thì người nộp nằm ở "ngoài danh
  * sách" kèm ghi chú, không được tính là đã nộp.
@@ -56,12 +60,30 @@ export type SubmittedEntry = {
 
 export type OutsiderEntry = { submission: FormSubmission; note: string };
 
+export type FieldMatch = "khop" | "khac" | "thieu";
+export const FIELD_MATCH_LABELS: Record<FieldMatch, string> = { khop: "khớp", khac: "khác", thieu: "thiếu" };
+export type ReviewCandidate = {
+  person: RosterPerson;
+  name: FieldMatch;
+  email: FieldMatch;
+  phone: FieldMatch;
+};
+/** Một lần nộp chỉ trùng một phần với người trong danh sách — chờ người xem xét. */
+export type ReviewEntry = { submission: FormSubmission; candidates: ReviewCandidate[] };
+
+/** "Nguyễn A: họ tên khớp, email khác, SĐT thiếu" — một dòng cho mỗi ứng viên. */
+export function describeCandidate(c: ReviewCandidate): string {
+  return `${c.person.name || "(không tên)"}: họ tên ${FIELD_MATCH_LABELS[c.name]}, email ${FIELD_MATCH_LABELS[c.email]}, SĐT ${FIELD_MATCH_LABELS[c.phone]}`;
+}
+
 export type RosterCheckResult = {
   role: RosterCheckRole;
   rosterSize: number;
   submitted: SubmittedEntry[];
   notSubmitted: RosterPerson[];
   outsiders: OutsiderEntry[];
+  /** Trùng một phần — không tính đã nộp, không tính ngoài danh sách. */
+  review: ReviewEntry[];
 };
 
 export function normalizeMatchEmail(value: unknown): string {
@@ -130,6 +152,7 @@ export function checkFormAgainstRoster(input: {
 
   const hits = new Map<string, SubmittedEntry>();
   const outsiders: OutsiderEntry[] = [];
+  const review: ReviewEntry[] = [];
   const unique = (list: RosterPerson[] | undefined) => {
     const ids = new Set((list ?? []).map((p) => p.personId));
     return ids.size === 1 ? list![0] : null;
@@ -151,11 +174,6 @@ export function checkFormAgainstRoster(input: {
       person = firstUnique(phones, byPhone);
       matchedBy = "phone";
     }
-    if (!person) {
-      const key = foldPersonName(submission.name);
-      person = key ? unique(byName.get(key)) : null;
-      matchedBy = "name";
-    }
     if (person) {
       const entry = hits.get(person.personId) ?? { person, submissions: [], matchedBy };
       entry.submissions.push(submission);
@@ -163,15 +181,33 @@ export function checkFormAgainstRoster(input: {
       hits.set(person.personId, entry);
       continue;
     }
+    // Trùng một phần: gom MỌI ứng viên theo email, SĐT, họ tên — không chọn hộ.
+    const nameKey = foldPersonName(submission.name);
+    const candidateMap = new Map<string, RosterPerson>();
+    const add = (list: RosterPerson[] | undefined) => (list ?? []).forEach((p) => candidateMap.set(p.personId, p));
+    emails.forEach((e) => add(byEmail.get(e)));
+    phones.forEach((ph) => add(byPhone.get(ph)));
+    if (nameKey) add(byName.get(nameKey));
+    if (candidateMap.size) {
+      const status = (mine: string[], theirs: string[]): FieldMatch =>
+        !mine.length || !theirs.length ? "thieu" : mine.some((v) => theirs.includes(v)) ? "khop" : "khac";
+      const candidates = Array.from(candidateMap.values())
+        .map((p) => ({
+          person: p,
+          name: status(nameKey ? [nameKey] : [], foldPersonName(p.name) ? [foldPersonName(p.name)] : []),
+          email: status(emails, emailsOf(p.emails).filter(Boolean)),
+          phone: status(phones, phonesOf(p.phones).filter(Boolean))
+        }))
+        .sort((a, b) => a.person.name.localeCompare(b.person.name, "vi") || a.person.personId.localeCompare(b.person.personId));
+      review.push({ submission, candidates });
+      continue;
+    }
     const other = firstUnique(emails, otherByEmail) ?? firstUnique(phones, otherByPhone);
-    const sameName = foldPersonName(submission.name) ? (byName.get(foldPersonName(submission.name)) ?? []).length : 0;
     outsiders.push({
       submission,
       note: other
         ? `Email/SĐT trùng ${other.roles.map((r) => ROSTER_CHECK_ROLE_LABELS[r].toLowerCase()).join(", ")} ${other.name} — không phải ${ROSTER_CHECK_ROLE_LABELS[input.role].toLowerCase()}`
-        : sameName > 1
-          ? `Trùng họ tên với ${sameName} người trong danh sách nhưng email/SĐT không khớp ai — cần xem tay`
-          : ""
+        : ""
     });
   }
 
@@ -183,6 +219,7 @@ export function checkFormAgainstRoster(input: {
     rosterSize: target.length,
     submitted: submitted.sort((a, b) => byName2(a.person, b.person)),
     notSubmitted: target.filter((p) => !hits.has(p.personId)).sort(byName2),
-    outsiders: outsiders.sort((a, b) => byNewest(a.submission, b.submission))
+    outsiders: outsiders.sort((a, b) => byNewest(a.submission, b.submission)),
+    review: review.sort((a, b) => byNewest(a.submission, b.submission))
   };
 }
