@@ -50,6 +50,7 @@ export default async function CustomFormEditPage(props: { params: Promise<{ id: 
           mentorForwardBody: form.mentorForwardBody,
           fields: form.fields,
           eventId: form.eventId,
+          eventLinkType: form.eventLinkType,
           registrationLimit: form.registrationLimit,
           requireKnownPerson: form.requireKnownPerson,
           themeColor: form.themeColor,
