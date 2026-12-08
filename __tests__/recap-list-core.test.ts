@@ -97,3 +97,12 @@ describe("VAM00049 khoảng ngày ghi nhận", () => {
     expect(parseRecapListParams({ from: "02/10/2026", to: "01/10/2026" })).toMatchObject({ from: "", to: "", dateError: expect.stringContaining("trước hoặc trùng") });
   });
 });
+
+describe("VAM00048 recap đã xoá mềm", () => {
+  const rows = [row("con", {}), row("xoa", { status: "deleted" })];
+  it("ẩn mặc định, chỉ hiện khi lọc đúng trạng thái deleted", () => {
+    expect(filterRecapList(rows, { q: "", from: "", to: "", statuses: [], groups: [] }).rows.map((x) => x.id)).toEqual(["con"]);
+    expect(filterRecapList(rows, { q: "", from: "", to: "", statuses: ["deleted"], groups: [] }).rows.map((x) => x.id)).toEqual(["xoa"]);
+    expect(filterRecapList(rows, { q: "", from: "", to: "", statuses: [], groups: [] }).groupCounts.mentoring).toBe(1);
+  });
+});

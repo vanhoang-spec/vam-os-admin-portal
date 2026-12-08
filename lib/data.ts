@@ -1258,11 +1258,11 @@ async function withMenteeMemberCodes<
  * không trả hai cột này, và sửa hàm SQL là phải áp migration.
  */
 export async function getRecapRecordedDates(ids: string[]) {
-  const { data, error } = await selectInChunks<{ id: string; posted_date: string | null; created_at: string | null }>(
+  const { data, error } = await selectInChunks<{ id: string; posted_date: string | null; created_at: string | null; updated_at: string | null }>(
     "mentoring_recaps",
     "id",
     ids,
-    "id,posted_date,created_at"
+    "id,posted_date,created_at,updated_at"
   );
   if (error) logDataError("mentoring_recaps.recordedDates", error);
   return { data, error: error ? `${VI_ERROR} (mentoring_recaps: ngày ghi nhận)` : null };

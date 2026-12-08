@@ -10,6 +10,8 @@ import { SEASON_CONFIG } from "@/lib/season-config";
 import { compareNewest, newestFirst } from "@/lib/list-order";
 import type { JsonRecord, MentoringRecap, Person, Season } from "@/lib/types";
 import { normalizeMeetingType } from "./normalizers";
+import { canBulkDeleteRecap } from "@/lib/permissions";
+import { bulkDeleteMessage, checkBeforeDelete, parseConfirmedRecaps, type BulkDeleteSummary } from "@/lib/recap-bulk-delete-core";
 import {
   evaluateRecapUpload,
   parseRecapUploadTable,
@@ -645,6 +647,88 @@ export async function softDeleteRecap(input: { id: unknown; reason?: unknown }):
   });
   await writeAdminAudit(client, { actionType: "soft_delete_recap", beforeData: before, afterData: after });
   return { ok: true, message: "Đã soft delete recap." };
+}
+
+// ---------------------------------------------------------------------------
+// VAM00048 — xoá mềm recap hàng loạt
+// ---------------------------------------------------------------------------
+
+export type BulkDeleteResult = { ok: boolean; message: string; summary?: BulkDeleteSummary };
+
+export async function bulkSoftDeleteRecaps(input: { items: unknown; reason?: unknown }): Promise<BulkDeleteResult> {
+  const admin = await getCurrentAdminUser();
+  if (!canBulkDeleteRecap(admin?.role)) return { ok: false, message: "Chỉ admin mới được xoá recap hàng loạt." };
+  const access = await requireWorkflowAdmin();
+  if (!access.ok) return { ok: false, message: access.message };
+  const parsed = parseConfirmedRecaps(input.items);
+  if (!parsed.ok) return { ok: false, message: parsed.message };
+  const { client, error } = clientResult();
+  if (!client) return { ok: false, message: error };
+
+  // Đọc lại ngay trước khi xoá: dòng đã mất, đã xoá hoặc vừa bị sửa thì không đụng.
+  const ids = parsed.items.map((item) => item.id);
+  const { data: rows, error: readError } = await client
+    .from("mentoring_recaps")
+    .select("id,season_id,status,updated_at,admin_notes,issue_flag")
+    .in("id", ids);
+  if (readError) {
+    log("bulk delete: load recaps failed", readError);
+    return { ok: false, message: `Không đọc lại được recap đã chọn nên chưa xoá dòng nào. (${readError.message})` };
+  }
+  const beforeById = new Map((rows ?? []).map((row: JsonRecord) => [String(row.id), row]));
+  const check = checkBeforeDelete(
+    parsed.items,
+    (rows ?? []).map((row: JsonRecord) => ({ id: String(row.id), status: clean(row.status), updatedAt: clean(row.updated_at), seasonId: clean(row.season_id) }))
+  );
+
+  // Quyền theo mùa: thiếu quyền ở bất kỳ mùa nào là dừng cả lượt, không xoá nửa chừng.
+  for (const seasonId of Array.from(new Set(check.ready.map((row) => row.seasonId)))) {
+    const seasonAccess = await requireOperationsForSeason(seasonId);
+    if (!seasonAccess.ok) return { ok: false, message: `${seasonAccess.message} Chưa xoá dòng nào.` };
+  }
+
+  const reason = clean(input.reason) ?? "Xoá hàng loạt ở trang Tất cả recap";
+  const actor = access.admin?.email ?? "admin";
+  let deleted = 0;
+  let failed = 0;
+  let skipped = check.missing.length + check.alreadyDeleted.length + check.changed.length;
+  const deletedIds: string[] = [];
+  for (const row of check.ready) {
+    const before = beforeById.get(row.id) as JsonRecord;
+    const nextNotes = [clean(before.admin_notes), `Soft deleted (bulk) by ${actor}: ${reason}`].filter(Boolean).join("\n");
+    // Điều kiện updated_at chặn trường hợp ai đó sửa dòng giữa lúc đọc lại và lúc ghi.
+    let query = client.from("mentoring_recaps").update({ status: "deleted", issue_flag: true, admin_notes: nextNotes }).eq("id", row.id).neq("status", "deleted");
+    query = row.updatedAt ? query.eq("updated_at", row.updatedAt) : query.is("updated_at", null);
+    const { data: after, error: updateError } = await query.select("id");
+    if (updateError) {
+      log("bulk soft delete recap failed", updateError);
+      failed += 1;
+      continue;
+    }
+    if (!after?.length) {
+      skipped += 1;
+      continue;
+    }
+    deleted += 1;
+    deletedIds.push(row.id);
+    await writeActivityAudit(client, {
+      targetId: row.id,
+      correctionType: "status_change",
+      fieldName: "status",
+      oldValue: before.status,
+      newValue: "deleted",
+      reason: `Xoá hàng loạt: ${reason}`
+    });
+  }
+
+  const summary: BulkDeleteSummary = { requested: parsed.items.length, deleted, failed, skipped };
+  await writeAdminAudit(client, {
+    actionType: "soft_delete_recap",
+    beforeData: check.ready.map((row) => ({ id: row.id, status: (beforeById.get(row.id) as JsonRecord)?.status, updated_at: row.updatedAt })),
+    afterData: { deleted_ids: deletedIds },
+    details: { bulk: true, ...summary, reason, missing: check.missing, already_deleted: check.alreadyDeleted, changed: check.changed }
+  });
+  return { ok: deleted === summary.requested, message: bulkDeleteMessage(summary), summary };
 }
 
 // ---------------------------------------------------------------------------

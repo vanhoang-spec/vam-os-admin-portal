@@ -5,7 +5,8 @@ import { getCurrentAdminUser } from "@/lib/admin-auth";
 import { recapEffectiveDate } from "@/lib/bulk-mail-recap-notice-core";
 import { getOperationsData, getRecapRecordedDates, keyById } from "@/lib/data";
 import { displayMemberCode } from "@/lib/member-code-core";
-import { canBrowseOperations, canSendBulkEmail } from "@/lib/permissions";
+import { RecapBulkBar, RecapSelectBox, type SelectableRecap } from "./recap-bulk-delete";
+import { canBrowseOperations, canBulkDeleteRecap, canSendBulkEmail } from "@/lib/permissions";
 import { canReadSeason, getAdminScopeContext } from "@/lib/program-scope";
 import {
   MEETING_GROUP_LABELS,
@@ -23,7 +24,7 @@ import { displayText, formatDate } from "@/lib/utils";
 const PAGE_SIZE = 50;
 
 type Params = { [key: string]: string | string[] | undefined };
-type Row = MentoringRecap & RecapListRow & { mentee?: Person; mentor?: Person; memberCode: string | null };
+type Row = MentoringRecap & RecapListRow & { mentee?: Person; mentor?: Person; memberCode: string | null; selectable: SelectableRecap };
 
 const noAccess = (
   <PageHeader
@@ -109,7 +110,11 @@ export default async function AllRecapsPage(props: { searchParams?: Promise<Para
       ]
         .filter(Boolean)
         .join(" ");
-      return { ...recap, id: String(recap.id), mentee, mentor, memberCode, searchText, recorded_date: recorded } as Row;
+      return { ...recap, id: String(recap.id), mentee, mentor, memberCode, searchText, recorded_date: recorded, selectable: {
+        id: String(recap.id),
+        updatedAt: stored?.updated_at ?? null,
+        label: [formatDate(recap.meeting_date), memberCode, mentee?.full_name ?? "(chưa gắn mentee)", mentor?.full_name ? `mentor ${mentor.full_name}` : null].filter(Boolean).join(" · ")
+      } } as Row;
     })
     .sort((a, b) => String(b.meeting_date ?? "").localeCompare(String(a.meeting_date ?? "")));
 
@@ -122,6 +127,8 @@ export default async function AllRecapsPage(props: { searchParams?: Promise<Para
   const { rows, groupCounts } = filterRecapList(allRows, params);
   const { items, page, pageCount } = paginate(rows, params.page, PAGE_SIZE);
 
+  const canBulkDelete = canBulkDeleteRecap(adminUser.role) && !dates.error;
+  const selectionKey = `vam-recap-chon:${SEASON_CODE}`;
   const statusOptions = Array.from(new Set(allRows.map((r) => statusKey(r.status)))).sort();
 
   const hrefFor = (nextPage: number) => {
@@ -225,10 +232,16 @@ export default async function AllRecapsPage(props: { searchParams?: Promise<Para
         Tổng kết quả: <strong>{rows.length}</strong> recap (trên {allRows.length} recap của mùa).
       </p>
 
+      {/* Không có dấu thời gian sửa cuối thì server không kiểm được "dòng có bị sửa không": không mở nút xoá. */}
+      {canBulkDelete && items.length ? <RecapBulkBar storageKey={selectionKey} pageRecaps={items.map((row) => row.selectable)} /> : null}
+
       {items.length ? (
         <SimpleTable
           rows={items}
           columns={[
+            ...(canBulkDelete
+              ? [{ key: "chon", label: "Chọn", render: (row: Row) => <RecapSelectBox storageKey={selectionKey} recap={row.selectable} /> }]
+              : []),
             { key: "meeting_date", label: "Ngày gặp", render: (row) => formatDate(row.meeting_date) },
             { key: "recorded_date", label: "Ngày ghi nhận", render: (row) => formatDate(row.recorded_date) },
             { key: "memberCode", label: "Mã thành viên", render: (row) => row.memberCode ?? "-" },

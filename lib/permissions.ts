@@ -15,6 +15,14 @@ export function canManageMemberCode(role?: string | null) {
   return role === "super_admin" || role === "admin";
 }
 
+/**
+ * VAM00048: xoá recap hàng loạt. Chỉ admin trở lên (hẹp hơn sửa từng recap): một lần bấm chạm hàng trăm dòng.
+ * Nơi gọi còn phải kiểm quyền vận hành theo mùa của từng recap.
+ */
+export function canBulkDeleteRecap(role?: string | null) {
+  return role === "super_admin" || role === "admin";
+}
+
 export function canEditRecap(adminUser: AdminLike) {
   return ["super_admin", "admin", "core_team"].includes(adminUser?.role || "");
 }
