@@ -723,10 +723,10 @@ export async function bulkSoftDeleteRecaps(input: { items: unknown; reason?: unk
 
   const summary: BulkDeleteSummary = { requested: parsed.items.length, deleted, failed, skipped };
   await writeAdminAudit(client, {
-    actionType: "bulk_soft_delete_recap",
+    actionType: "soft_delete_recap",
     beforeData: check.ready.map((row) => ({ id: row.id, status: (beforeById.get(row.id) as JsonRecord)?.status, updated_at: row.updatedAt })),
     afterData: { deleted_ids: deletedIds },
-    details: { ...summary, reason, missing: check.missing, already_deleted: check.alreadyDeleted, changed: check.changed }
+    details: { bulk: true, ...summary, reason, missing: check.missing, already_deleted: check.alreadyDeleted, changed: check.changed }
   });
   return { ok: deleted === summary.requested, message: bulkDeleteMessage(summary), summary };
 }
