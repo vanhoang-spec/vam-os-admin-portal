@@ -28,7 +28,7 @@ vi.mock("@/lib/read-access", async (importOriginal) => {
 
 import { getCurrentAdminUser } from "@/lib/admin-auth";
 import { canBrowseParticipants } from "@/lib/read-access";
-import { checkFormRoster } from "@/lib/form-roster-check";
+import { checkFormRoster, saveRosterDecision } from "@/lib/form-roster-check";
 import { resolveSeasonContext, SeasonAccessDeniedError } from "@/lib/season-context";
 import { getSupabaseServiceRoleClient } from "@/lib/supabase-server";
 
@@ -198,5 +198,119 @@ describe("3. đọc hỏng thì không trả danh sách thiếu", () => {
     const r = await check();
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.message).toContain("Không đọc được đầy đủ dữ liệu");
+  });
+});
+
+/**
+ * VAM00040 đợt 2: duyệt tay dòng "Cần xem xét". r-chi-trung chỉ trùng HỌ TÊN với Phạm Chi (email khác)
+ * nên nằm ở "Cần xem xét" với một ứng viên p-chi.
+ */
+describe("4. duyệt tay dòng Cần xem xét", () => {
+  beforeEach(() => {
+    db.tables.custom_form_responses.push({
+      id: "r-chi-trung",
+      form_id: FORM,
+      answers: { f_nameaaaa: "Phạm Chi", f_mailaaaa: "chi.khac@yahoo.com", f_telaaaaa: "" },
+      created_at: "2026-10-25T06:00:00Z"
+    });
+  });
+  const decisionWrites = () => db.writes.filter((w) => w.table === "custom_form_roster_decisions");
+
+  it("chưa duyệt: dòng ở Cần xem xét, Chi vẫn chưa nộp", async () => {
+    const r = await check();
+    if (!r.ok) throw new Error(r.message);
+    expect(r.data.result.review.map((e) => e.submission.responseId)).toEqual(["r-chi-trung"]);
+    expect(r.data.result.notSubmitted.map((p) => p.personId)).toContain("p-chi");
+  });
+
+  it("chọn ứng viên → ghi đúng một dòng; đọc lại thì Chi đã nộp, khớp theo duyệt tay", async () => {
+    const saved = await saveRosterDecision(FORM, { role: "mentee", responseId: "r-chi-trung", kind: "nguoi", personId: "p-chi" });
+    expect(saved).toEqual({ ok: true, data: null });
+    expect(decisionWrites()).toHaveLength(1);
+    expect(decisionWrites()[0].kind).toBe("upsert");
+    expect(decisionWrites()[0].rows[0]).toMatchObject({
+      form_id: FORM,
+      response_id: "r-chi-trung",
+      role: "mentee",
+      decision: "nguoi",
+      person_id: "p-chi",
+      decided_by: "admin-1"
+    });
+    const r = await check();
+    if (!r.ok) throw new Error(r.message);
+    expect(r.data.result.review).toEqual([]);
+    const chi = r.data.result.submitted.find((e) => e.person.personId === "p-chi");
+    expect(chi?.matchedBy).toBe("duyet");
+    expect(r.data.result.decided.map((d) => d.submission.responseId)).toEqual(["r-chi-trung"]);
+  });
+
+  it("người ngoài hệ thống → vào ngoài danh sách kèm ghi chú; person_id rỗng", async () => {
+    const saved = await saveRosterDecision(FORM, { role: "mentee", responseId: "r-chi-trung", kind: "ngoai", personId: "p-chi" });
+    expect(saved.ok).toBe(true);
+    expect(decisionWrites()[0].rows[0]).toMatchObject({ decision: "ngoai", person_id: null });
+    const r = await check();
+    if (!r.ok) throw new Error(r.message);
+    expect(r.data.result.outsiders.find((o) => o.submission.responseId === "r-chi-trung")?.note).toBe("Đã duyệt: Người ngoài hệ thống");
+    expect(r.data.result.notSubmitted.map((p) => p.personId)).toContain("p-chi");
+  });
+
+  it("bỏ duyệt → xoá đúng dòng; dòng quay về Cần xem xét", async () => {
+    await saveRosterDecision(FORM, { role: "mentee", responseId: "r-chi-trung", kind: "nguoi", personId: "p-chi" });
+    const undo = await saveRosterDecision(FORM, { role: "mentee", responseId: "r-chi-trung", kind: "bo" });
+    expect(undo.ok).toBe(true);
+    expect(decisionWrites().map((w) => w.kind)).toEqual(["upsert", "delete"]);
+    const r = await check();
+    if (!r.ok) throw new Error(r.message);
+    expect(r.data.result.review.map((e) => e.submission.responseId)).toEqual(["r-chi-trung"]);
+  });
+
+  it("người không phải ứng viên của dòng (gửi tay lên) → từ chối, không ghi", async () => {
+    const r = await saveRosterDecision(FORM, { role: "mentee", responseId: "r-chi-trung", kind: "nguoi", personId: "p-cu" });
+    expect(r.ok).toBe(false);
+    expect(decisionWrites()).toEqual([]);
+  });
+
+  it("câu trả lời đã khớp chắc chắn (không ở Cần xem xét) → từ chối, không ghi", async () => {
+    const r = await saveRosterDecision(FORM, { role: "mentee", responseId: "r-an", kind: "nguoi", personId: "p-cu" });
+    expect(r.ok).toBe(false);
+    expect(decisionWrites()).toEqual([]);
+  });
+
+  it("loại quyết định lạ → từ chối, không ghi", async () => {
+    const r = await saveRosterDecision(FORM, { role: "mentee", responseId: "r-chi-trung", kind: "xoa_het" as any });
+    expect(r.ok).toBe(false);
+    expect(decisionWrites()).toEqual([]);
+  });
+
+  it("không có quyền xem thành viên → từ chối, không ghi", async () => {
+    vi.mocked(canBrowseParticipants).mockReturnValue(false);
+    const r = await saveRosterDecision(FORM, { role: "mentee", responseId: "r-chi-trung", kind: "ngoai" });
+    expect(r.ok).toBe(false);
+    expect(decisionWrites()).toEqual([]);
+  });
+
+  it("quyết định cũ trỏ tới người không còn là ứng viên → dòng hiện lại ở Cần xem xét", async () => {
+    db.tables.custom_form_roster_decisions = [
+      { id: "d1", form_id: FORM, response_id: "r-chi-trung", role: "mentee", decision: "nguoi", person_id: "p-cu", decided_at: "2026-12-08T01:00:00Z" }
+    ];
+    const r = await check();
+    if (!r.ok) throw new Error(r.message);
+    expect(r.data.result.review.map((e) => e.submission.responseId)).toEqual(["r-chi-trung"]);
+    expect(r.data.result.notSubmitted.map((p) => p.personId)).toContain("p-cu");
+  });
+
+  it("quyết định của vai kia không áp vào vai đang xem", async () => {
+    db.tables.custom_form_roster_decisions = [
+      { id: "d1", form_id: FORM, response_id: "r-chi-trung", role: "mentor", decision: "ngoai", person_id: null, decided_at: "2026-12-08T01:00:00Z" }
+    ];
+    const r = await check();
+    if (!r.ok) throw new Error(r.message);
+    expect(r.data.result.review.map((e) => e.submission.responseId)).toEqual(["r-chi-trung"]);
+  });
+
+  it("đọc bảng quyết định hỏng → báo lỗi, không trả số", async () => {
+    db.errors.custom_form_roster_decisions = { message: "down" };
+    const r = await check();
+    expect(r.ok).toBe(false);
   });
 });

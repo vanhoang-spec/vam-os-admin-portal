@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { ErrorBox, KpiCard, PageHeader, SimpleTable } from "@/components/ui";
 import { CUSTOM_FORMS_PATH } from "@/lib/custom-form-core";
-import { describeCandidate, MATCHED_BY_LABELS, ROSTER_CHECK_ROLES, ROSTER_CHECK_ROLE_LABELS } from "@/lib/form-roster-check-core";
+import { describeCandidate, MATCHED_BY_LABELS, reviewDecisionLabel, ROSTER_CHECK_ROLES, ROSTER_CHECK_ROLE_LABELS } from "@/lib/form-roster-check-core";
 import { checkFormRoster, parseRosterRole } from "@/lib/form-roster-check";
 import { formatDateTime } from "@/lib/utils";
+import { RosterDecisionForm } from "./decision-form";
 
 /**
  * /forms/[id]/doi-chieu — câu trả lời của form so với danh sách mentee/mentor chính thức của mùa
@@ -53,7 +54,21 @@ export default async function CustomFormRosterCheckPage(props: {
     email: r.submission.emails.join(", "),
     phone: r.submission.phones.join(", "),
     at: formatDateTime(r.submission.createdAt),
-    candidates: r.candidates.map(describeCandidate)
+    candidates: r.candidates.map(describeCandidate),
+    responseId: r.submission.responseId,
+    options: [
+      ...r.candidates.map((c) => ({ value: `nguoi:${c.person.personId}`, label: `Là ${c.person.name || "(không tên)"}` })),
+      { value: "vai_khac", label: reviewDecisionLabel("vai_khac", role) },
+      { value: "ngoai", label: reviewDecisionLabel("ngoai", role) }
+    ]
+  }));
+  const seasonValue = typeof search.season === "string" ? search.season : "";
+  const decidedRows = result.decided.map((d) => ({
+    name: d.submission.name,
+    email: d.submission.emails.join(", "),
+    decision: d.person ? `Là ${d.person.name || "(không tên)"}` : reviewDecisionLabel(d.decision.kind, role),
+    at: formatDateTime(d.decision.decidedAt),
+    responseId: d.submission.responseId
   }));
 
   return (
@@ -145,6 +160,35 @@ export default async function CustomFormRosterCheckPage(props: {
                   ))}
                 </ul>
               )
+            },
+            {
+              key: "responseId",
+              label: "Duyệt",
+              render: (row) => (
+                <RosterDecisionForm formId={form.id} role={role} season={seasonValue} responseId={row.responseId} options={row.options} />
+              )
+            }
+          ]}
+        />
+      </section>
+
+      <section className="grid gap-2" data-testid="roster-decided">
+        <h2 className="text-base font-semibold text-vam-ink">Đã duyệt tay ({result.decided.length})</h2>
+        <p className="text-xs text-slate-600">
+          Dòng “Cần xem xét” đã có quyết định: chọn một {roleLower} thì tính là đã nộp; chọn vai kia hoặc người ngoài hệ thống thì vào
+          “ngoài danh sách”. Bỏ duyệt để đưa dòng về “Cần xem xét”.
+        </p>
+        <SimpleTable
+          rows={decidedRows}
+          columns={[
+            { key: "name", label: "Họ tên trên form" },
+            { key: "email", label: "Email trên form" },
+            { key: "decision", label: "Quyết định" },
+            { key: "at", label: "Duyệt lúc", nowrap: true },
+            {
+              key: "responseId",
+              label: "",
+              render: (row) => <RosterDecisionForm formId={form.id} role={role} season={seasonValue} responseId={row.responseId} options={[]} />
             }
           ]}
         />
@@ -181,7 +225,7 @@ export default async function CustomFormRosterCheckPage(props: {
 
       <p className="text-xs text-slate-600">
         Cách khớp: email (email trong hồ sơ hoặc email trên đơn mùa {seasonCode}) → số điện thoại (mỗi thứ phải trỏ đúng một người). Chỉ trùng họ tên,
-        hoặc email/SĐT trùng nhiều người, thì vào “Cần xem xét”. Người nộp dùng email/SĐT của một{" "}
+        hoặc email/SĐT trùng nhiều người, thì vào “Cần xem xét” cho tới khi admin duyệt tay. Người nộp dùng email/SĐT của một{" "}
         {role === "mentee" ? "mentor" : "mentee"} nằm ở “ngoài danh sách”, không tính là đã nộp.
       </p>
     </div>
