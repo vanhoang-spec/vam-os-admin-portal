@@ -90,7 +90,8 @@ const draft: QuestionDraft = {
   description: "",
   fieldType: "short_text",
   options: [],
-  required: false
+  required: false,
+  anchorField: null
 };
 
 beforeEach(() => {
@@ -180,6 +181,7 @@ const Q = (over: Partial<FormQuestion>): FormQuestion => ({
   options: ["Đỏ", "Xanh"],
   required: false,
   sortOrder: 10,
+  anchorField: null,
   ...over
 });
 
@@ -222,9 +224,9 @@ describe("kiểm nội dung + thứ tự", () => {
 
   it("đổi chỗ chỉ trong cùng form", () => {
     const list = [
-      { id: "a", role: "mentee" as const, sortOrder: 10 },
-      { id: "m", role: "mentor" as const, sortOrder: 15 },
-      { id: "b", role: "mentee" as const, sortOrder: 20 }
+      { id: "a", role: "mentee" as const, anchorField: null, sortOrder: 10 },
+      { id: "m", role: "mentor" as const, anchorField: null, sortOrder: 15 },
+      { id: "b", role: "mentee" as const, anchorField: null, sortOrder: 20 }
     ];
     expect(planQuestionMove(list, "b", "up")).toEqual([
       { id: "b", sortOrder: 10 },

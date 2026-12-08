@@ -3,12 +3,13 @@
 import { useFormState } from "react-dom";
 import { submitMenteeApplicationAction } from "@/app/actions/apply";
 import { APPLY_TOKEN_FIELD, MENTEE_APPLY_SUCCESS_PATH, initialApplyActionState, type ApplyActionState } from "@/lib/apply-types";
-import { AutosaveContext, AutosaveRegistryContext } from "../_components/form-primitives";
+import { AutosaveContext,
+  FormCustomizationContext, AutosaveRegistryContext } from "../_components/form-primitives";
 import { useApplyAutosave } from "../_components/use-apply-autosave";
 import { ApplyDraftNotice } from "../_components/draft-notice";
 import { MenteeSupportContacts } from "../_components/mentee-support-contacts";
 import { CustomQuestionsSection } from "../_components/custom-questions-section";
-import type { FormQuestion } from "@/lib/application-form-questions-core";
+import type { BuiltinWording, FormQuestion } from "@/lib/application-form-questions-core";
 import { DEFAULT_APPLICATION_FORM_TEXTS, type ApplicationFormTexts } from "@/lib/application-form-text-core";
 import {
   ApplicationForm,
@@ -49,13 +50,15 @@ const {
 export function ApplyMenteeForm({
   applyToken,
   texts = DEFAULT_APPLICATION_FORM_TEXTS,
-  customQuestions = []
+  customQuestions = [],
+  wording = {}
 }: {
   applyToken?: string | null;
   /** Chữ admin sửa được — xem lib/application-form-text-core.ts. */
   texts?: ApplicationFormTexts;
   /** Câu hỏi bổ sung (VAM00047). */
   customQuestions?: readonly FormQuestion[];
+  wording?: BuiltinWording;
 }) {
   // The action no longer redirects. It returns a state carrying
   // `applicationId` on a confirmed create, which is the only signal that
@@ -76,6 +79,7 @@ export function ApplyMenteeForm({
   }
 
   return (
+    <FormCustomizationContext.Provider value={{ wording, questions: customQuestions ?? [] }}>
     <AutosaveContext.Provider value={autosave.draftData}>
       <AutosaveRegistryContext.Provider value={autosave.registry}>
         <ApplicationForm
@@ -374,5 +378,6 @@ export function ApplyMenteeForm({
         </ApplicationForm>
       </AutosaveRegistryContext.Provider>
     </AutosaveContext.Provider>
+    </FormCustomizationContext.Provider>
   );
 }

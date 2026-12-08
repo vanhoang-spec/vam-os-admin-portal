@@ -3,9 +3,11 @@ import "server-only";
 import {
   isFormQuestionRole,
   isFormQuestionType,
+  type BuiltinWording,
   type FormQuestion,
   type FormQuestionRole
 } from "@/lib/application-form-questions-core";
+import { findBuiltinField } from "@/lib/application-form-catalog";
 import { readApplicationFormTextOverrides } from "@/lib/application-form-texts";
 import { getSupabaseServiceRoleClient } from "@/lib/supabase-server";
 
@@ -32,11 +34,12 @@ export function rowToQuestion(row: Record<string, unknown>): FormQuestion | null
     fieldType: row.field_type,
     options: Array.isArray(row.options) ? row.options.map(String) : [],
     required: row.required === true,
-    sortOrder: Number(row.sort_order ?? 0)
+    sortOrder: Number(row.sort_order ?? 0),
+    anchorField: typeof row.anchor_field === "string" && row.anchor_field ? row.anchor_field : null
   };
 }
 
-const COLUMNS = "id, role, label, description, field_type, options, required, sort_order";
+const COLUMNS = "id, role, label, description, field_type, options, required, sort_order, anchor_field";
 
 export async function readActiveRows(client: Client, intakeBatchId: string, role?: FormQuestionRole) {
   let query = client
@@ -51,6 +54,45 @@ export async function readActiveRows(client: Client, intakeBatchId: string, role
     .map(rowToQuestion)
     .filter((q): q is FormQuestion => q !== null);
   return { ok: true as const, questions };
+}
+
+export async function readWordingRows(client: Client, intakeBatchId: string, role: FormQuestionRole) {
+  const { data, error } = await client
+    .from("application_form_field_wording")
+    .select("field_key, label, description")
+    .eq("intake_batch_id", intakeBatchId)
+    .eq("role", role);
+  if (error) return { ok: false as const, error };
+  const wording: BuiltinWording = {};
+  for (const row of (data ?? []) as Array<Record<string, unknown>>) {
+    // Câu đã chuyển sang khoá thì dòng cũ trong database không còn hiệu lực.
+    const field = findBuiltinField(role, String(row.field_key ?? ""));
+    if (!field || field.locked) continue;
+    wording[field.key] = {
+      ...(typeof row.label === "string" && row.label ? { label: row.label } : {}),
+      ...(typeof row.description === "string" && row.description ? { description: row.description } : {})
+    };
+  }
+  return { ok: true as const, wording };
+}
+
+/** Chữ đã sửa cho form công khai. Đọc hỏng thì là chữ mặc định. */
+export async function getBuiltinWording(role: FormQuestionRole): Promise<BuiltinWording> {
+  try {
+    const client = getSupabaseServiceRoleClient();
+    if (!client) return {};
+    const lookup = await readApplicationFormTextOverrides(client);
+    if (!lookup.ok) return {};
+    const result = await readWordingRows(client, lookup.intakeBatchId, role);
+    if (!result.ok) {
+      log("getBuiltinWording", result.error);
+      return {};
+    }
+    return result.wording;
+  } catch (error) {
+    log("getBuiltinWording", error);
+    return {};
+  }
 }
 
 /**

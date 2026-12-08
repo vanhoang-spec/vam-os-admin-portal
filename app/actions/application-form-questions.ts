@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import {
   APPLICATION_FORM_QUESTIONS_PATH,
+  validateBuiltinWording,
   validateQuestionDraft,
   type FormQuestionActionState
 } from "@/lib/application-form-questions-core";
@@ -10,6 +11,7 @@ import {
   archiveFormQuestion,
   createFormQuestion,
   moveFormQuestion,
+  saveBuiltinWording,
   updateFormQuestion
 } from "@/lib/application-form-questions";
 
@@ -35,7 +37,8 @@ export async function saveFormQuestionAction(
       description: formData.get("description"),
       fieldType: formData.get("field_type"),
       options: formData.get("options"),
-      required: formData.get("required")
+      required: formData.get("required"),
+      anchorField: formData.get("anchor_field")
     });
     if (!checked.ok) return { ok: false, message: checked.message };
     const id = String(formData.get("id") ?? "").trim();
@@ -78,5 +81,27 @@ export async function moveFormQuestionAction(
   } catch (error) {
     console.error("[application-form-questions] moveFormQuestionAction", error);
     return { ok: false, message: "Lỗi hệ thống." };
+  }
+}
+
+export async function saveBuiltinWordingAction(
+  _previous: FormQuestionActionState,
+  formData: FormData
+): Promise<FormQuestionActionState> {
+  try {
+    const reset = formData.get("intent") === "reset";
+    const checked = validateBuiltinWording({
+      role: formData.get("role"),
+      fieldKey: formData.get("field_key"),
+      label: reset ? "" : formData.get("label"),
+      description: reset ? "" : formData.get("description")
+    });
+    if (!checked.ok) return { ok: false, message: checked.message };
+    const result = await saveBuiltinWording(checked);
+    if (result.ok) refresh();
+    return result;
+  } catch (error) {
+    console.error("[application-form-questions] saveBuiltinWordingAction", error);
+    return { ok: false, message: "Lỗi hệ thống. Thử lưu lại." };
   }
 }

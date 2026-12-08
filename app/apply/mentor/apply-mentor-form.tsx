@@ -4,14 +4,14 @@ import { useState } from "react";
 import { useFormState } from "react-dom";
 import { submitMentorApplicationAction } from "@/app/actions/apply";
 import { APPLY_TOKEN_FIELD, MENTOR_APPLY_SUCCESS_PATH, initialApplyActionState, type ApplyActionState } from "@/lib/apply-types";
-import { AutosaveContext, AutosaveRegistryContext } from "../_components/form-primitives";
+import { AutosaveContext, AutosaveRegistryContext, FormCustomizationContext } from "../_components/form-primitives";
 import { useApplyAutosave } from "../_components/use-apply-autosave";
 import { ApplyDraftNotice } from "../_components/draft-notice";
 import { draftText } from "@/lib/autosave";
 import { MentorProfileIntro } from "../_components/mentor-profile-intro";
 import { MentorSupportContacts } from "../_components/mentor-support-contacts";
 import { CustomQuestionsSection } from "../_components/custom-questions-section";
-import type { FormQuestion } from "@/lib/application-form-questions-core";
+import type { BuiltinWording, FormQuestion } from "@/lib/application-form-questions-core";
 import { DEFAULT_APPLICATION_FORM_TEXTS, type ApplicationFormTexts } from "@/lib/application-form-text-core";
 import { MENTOR_MEETING_FORMAT_OPTIONS, MENTOR_PROGRAM_OPTIONS, MENTOR_UNIVERSITY_OPTIONS, MENTOR_FUNCTION_OPTIONS, MENTOR_INDUSTRY_OPTIONS } from "@/lib/mentor-intake-content";
 import {
@@ -55,13 +55,15 @@ const {
 export function ApplyMentorForm({
   applyToken,
   texts = DEFAULT_APPLICATION_FORM_TEXTS,
-  customQuestions = []
+  customQuestions = [],
+  wording = {}
 }: {
   applyToken?: string | null;
   /** Chữ admin sửa được — xem lib/application-form-text-core.ts. */
   texts?: ApplicationFormTexts;
   /** Câu hỏi bổ sung (VAM00047). */
   customQuestions?: readonly FormQuestion[];
+  wording?: BuiltinWording;
 }) {
   // The action no longer redirects. It returns a state carrying
   // `applicationId` on a confirmed create, which is the only signal that
@@ -89,6 +91,7 @@ export function ApplyMentorForm({
       applyToken={applyToken}
       texts={texts}
       customQuestions={customQuestions}
+      wording={wording}
     />
   );
 }
@@ -112,7 +115,8 @@ function MentorFormBody({
   formAction,
   applyToken,
   texts,
-  customQuestions
+  customQuestions,
+  wording
 }: {
   autosave: ReturnType<typeof useApplyAutosave>;
   state: ApplyActionState;
@@ -120,6 +124,7 @@ function MentorFormBody({
   applyToken?: string | null;
   texts: ApplicationFormTexts;
   customQuestions: readonly FormQuestion[];
+  wording: BuiltinWording;
 }) {
   const draft = autosave.draftData;
   const seededNumber = (name: string) => {
@@ -136,6 +141,7 @@ function MentorFormBody({
     workYears !== null && managementYears !== null && (workYears < 8 || managementYears < 3);
 
   return (
+    <FormCustomizationContext.Provider value={{ wording, questions: customQuestions ?? [] }}>
     <AutosaveContext.Provider value={autosave.draftData}>
       <AutosaveRegistryContext.Provider value={autosave.registry}>
         <ApplicationForm
@@ -461,5 +467,6 @@ function MentorFormBody({
         </ApplicationForm>
       </AutosaveRegistryContext.Provider>
     </AutosaveContext.Provider>
+    </FormCustomizationContext.Provider>
   );
 }

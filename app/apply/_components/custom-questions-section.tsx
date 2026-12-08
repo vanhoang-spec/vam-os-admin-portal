@@ -1,28 +1,23 @@
 "use client";
 
-import { customQuestionFieldName, type FormQuestion } from "@/lib/application-form-questions-core";
-import { CheckboxGroupField, FormSection, RadioGroupField, TextAreaField, TextField } from "./form-primitives";
+import { findBuiltinField } from "@/lib/application-form-catalog";
+import type { FormQuestion } from "@/lib/application-form-questions-core";
+import { CustomQuestionField, FormSection } from "./form-primitives";
 
-/** Câu hỏi bổ sung admin đặt ở /admin/seasons-forms/questions (VAM00047). */
+/**
+ * Câu hỏi bổ sung không neo vào câu nào (VAM00047). Câu neo vào một câu không còn trên
+ * form cũng rơi xuống đây — thà hiện cuối form còn hơn biến mất mà server vẫn đòi trả lời.
+ */
 export function CustomQuestionsSection({ questions }: { questions?: readonly FormQuestion[] }) {
-  if (!questions || questions.length === 0) return null;
+  const rest = (questions ?? []).filter(
+    (question) => !(question.anchorField && findBuiltinField(question.role, question.anchorField)?.anchor)
+  );
+  if (rest.length === 0) return null;
   return (
     <FormSection title="Câu hỏi bổ sung">
-      {questions.map((question) => {
-        const name = customQuestionFieldName(question.id);
-        const helpText = question.description || undefined;
-        const options = question.options.map((option) => ({ value: option, label: option }));
-        switch (question.fieldType) {
-          case "long_text":
-            return <TextAreaField key={question.id} name={name} label={question.label} required={question.required} helpText={helpText} rows={4} />;
-          case "single_choice":
-            return <RadioGroupField key={question.id} name={name} label={question.label} required={question.required} helpText={helpText} options={options} />;
-          case "multi_choice":
-            return <CheckboxGroupField key={question.id} name={name} label={question.label} required={question.required} helpText={helpText} options={options} />;
-          default:
-            return <TextField key={question.id} name={name} label={question.label} required={question.required} helpText={helpText} />;
-        }
-      })}
+      {rest.map((question) => (
+        <CustomQuestionField key={question.id} question={question} />
+      ))}
     </FormSection>
   );
 }

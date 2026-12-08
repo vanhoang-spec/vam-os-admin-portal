@@ -5,12 +5,13 @@ import { S12_BINDING } from "@/lib/application-form-controls";
 import {
   canManageApplicationFormQuestions,
   planQuestionMove,
+  type BuiltinWording,
   type FormQuestion,
   type FormQuestionRole,
   type QuestionDraft
 } from "@/lib/application-form-questions-core";
 import { readApplicationFormTextOverrides } from "@/lib/application-form-texts";
-import { readActiveRows, rowToQuestion } from "@/lib/application-form-questions-read";
+import { readActiveRows, readWordingRows, rowToQuestion } from "@/lib/application-form-questions-read";
 import { writeAdminAudit } from "@/lib/events";
 import { getAdminScopeContext, getScopeLevelForSeason } from "@/lib/program-scope";
 import { getSupabaseServiceRoleClient } from "@/lib/supabase-server";
@@ -70,7 +71,12 @@ async function gate(): Promise<Gate> {
 
 /** Trang quản trị: danh sách câu hỏi đang hiện của cả hai form. */
 export async function readFormQuestionsForAdmin(): Promise<
-  { ok: true; questions: FormQuestion[]; intakeBatchCode: string } | { ok: false; message: string }
+  {
+      ok: true;
+      questions: FormQuestion[];
+      wording: Record<FormQuestionRole, BuiltinWording>;
+      intakeBatchCode: string;
+    } | { ok: false; message: string }
 > {
   const g = await gate();
   if (!g.ok) return g;
@@ -82,10 +88,20 @@ export async function readFormQuestionsForAdmin(): Promise<
       message: "Chưa đọc được bảng câu hỏi (application_form_questions). Có thể migration 20261203140000 chưa được chạy."
     };
   }
-  return { ok: true, questions: result.questions, intakeBatchCode: S12_BINDING.intakeBatchCode };
+  const mentor = await readWordingRows(g.client, g.intakeBatchId, "mentor");
+  const mentee = await readWordingRows(g.client, g.intakeBatchId, "mentee");
+  if (!mentor.ok || !mentee.ok) {
+    return { ok: false, message: "Chưa đọc được bảng chữ câu hỏi. Có thể migration 20261208150000 chưa được chạy." };
+  }
+  return {
+    ok: true,
+    questions: result.questions,
+    wording: { mentor: mentor.wording, mentee: mentee.wording },
+    intakeBatchCode: S12_BINDING.intakeBatchCode
+  };
 }
 
-const COLUMNS = "id, role, label, description, field_type, options, required, sort_order";
+const COLUMNS = "id, role, label, description, field_type, options, required, sort_order, anchor_field";
 
 async function loadOne(client: Client, intakeBatchId: string, id: string) {
   const { data, error } = await client
@@ -105,7 +121,8 @@ function draftColumns(draft: QuestionDraft) {
     description: draft.description,
     field_type: draft.fieldType,
     options: draft.options,
-    required: draft.required
+    required: draft.required,
+    anchor_field: draft.anchorField
   };
 }
 
@@ -214,4 +231,43 @@ export async function moveFormQuestion(id: string, direction: "up" | "down"): Pr
     afterData: { form_question: { op: "move", id, direction } }
   });
   return { ok: true, message: "Đã đổi thứ tự." };
+}
+
+/** Sửa / trả về mặc định chữ của một câu có sẵn. Đầu vào đã qua validateBuiltinWording. */
+export async function saveBuiltinWording(input: {
+  role: FormQuestionRole;
+  fieldKey: string;
+  label: string | null;
+  description: string | null;
+}): Promise<{ ok: boolean; message: string }> {
+  const g = await gate();
+  if (!g.ok) return g;
+  const current = await readWordingRows(g.client, g.intakeBatchId, input.role);
+  if (!current.ok) return { ok: false, message: "Không đọc được chữ hiện tại." };
+  const table = g.client.from("application_form_field_wording");
+  const reset = input.label === null && input.description === null;
+  const { error } = reset
+    ? await table.delete().eq("intake_batch_id", g.intakeBatchId).eq("role", input.role).eq("field_key", input.fieldKey)
+    : await table.upsert(
+        {
+          intake_batch_id: g.intakeBatchId,
+          role: input.role,
+          field_key: input.fieldKey,
+          label: input.label,
+          description: input.description,
+          updated_at: new Date().toISOString(),
+          updated_by: g.adminId
+        },
+        { onConflict: "intake_batch_id,role,field_key" }
+      );
+  if (error) {
+    log("wording", error);
+    return { ok: false, message: "Không lưu được." };
+  }
+  await writeAdminAudit(g.client, {
+    actionType: AUDIT_ACTION,
+    beforeData: { form_wording: { role: input.role, field: input.fieldKey, ...current.wording[input.fieldKey] } },
+    afterData: { form_wording: { role: input.role, field: input.fieldKey, label: input.label, description: input.description } }
+  });
+  return { ok: true, message: reset ? "Đã trả về chữ mặc định." : "Đã lưu. Mã trường và dữ liệu đã nộp giữ nguyên." };
 }

@@ -16,6 +16,8 @@
  * bản chụp nên câu đã xoá / đã đổi vẫn hiện đúng như người nộp đã thấy.
  */
 
+import { findBuiltinField } from "@/lib/application-form-catalog";
+
 export const APPLICATION_FORM_QUESTIONS_PATH = "/admin/seasons-forms/questions";
 
 export const CUSTOM_ANSWERS_PAYLOAD_KEY = "custom_answers";
@@ -49,7 +51,12 @@ export type FormQuestion = {
   options: string[];
   required: boolean;
   sortOrder: number;
+  /** Chèn ngay sau câu có sẵn này; null = mục "Câu hỏi bổ sung" cuối form. */
+  anchorField: string | null;
 };
+
+/** Chữ đã sửa của câu có sẵn, theo mã trường. Thiếu = dùng chữ mặc định trong form. */
+export type BuiltinWording = Record<string, { label?: string; description?: string }>;
 
 /** Một câu trả lời đã nộp, kèm bản chụp câu hỏi lúc nộp. */
 export type CustomAnswerSnapshot = {
@@ -113,6 +120,7 @@ export type QuestionDraft = {
   fieldType: FormQuestionType;
   options: string[];
   required: boolean;
+  anchorField: string | null;
 };
 
 export function validateQuestionDraft(input: {
@@ -122,6 +130,7 @@ export function validateQuestionDraft(input: {
   fieldType: unknown;
   options: unknown;
   required: unknown;
+  anchorField?: unknown;
 }): { ok: true; draft: QuestionDraft } | { ok: false; message: string } {
   if (!isFormQuestionRole(input.role)) return { ok: false, message: "Form không hợp lệ (mentor / mentee)." };
   if (!isFormQuestionType(input.fieldType)) return { ok: false, message: "Loại câu hỏi không hợp lệ." };
@@ -145,7 +154,11 @@ export function validateQuestionDraft(input: {
     if (new Set(options).size !== options.length) return { ok: false, message: "Có lựa chọn bị trùng." };
   }
   const required = input.required === true || input.required === "on" || input.required === "true";
-  return { ok: true, draft: { role: input.role, label, description, fieldType: input.fieldType, options, required } };
+  const anchorField = String(input.anchorField ?? "").trim() || null;
+  if (anchorField && !findBuiltinField(input.role, anchorField)?.anchor) {
+    return { ok: false, message: "Vị trí chèn không hợp lệ." };
+  }
+  return { ok: true, draft: { role: input.role, label, description, fieldType: input.fieldType, options, required, anchorField } };
 }
 
 export function customQuestionFieldName(questionId: string) {
@@ -218,15 +231,41 @@ export function readCustomAnswerSnapshots(payload: unknown): Array<{ label: stri
   return out;
 }
 
+/**
+ * Kiểm chữ mới của một câu có sẵn. Để trống (hoặc trùng mặc định) = trả về mặc định.
+ * Câu khoá và mã lạ bị từ chối ở đây, không chỉ ẩn nút trên trang.
+ */
+export function validateBuiltinWording(input: { role: unknown; fieldKey: unknown; label: unknown; description: unknown }):
+  | { ok: true; role: FormQuestionRole; fieldKey: string; label: string | null; description: string | null }
+  | { ok: false; message: string } {
+  if (!isFormQuestionRole(input.role)) return { ok: false, message: "Form không hợp lệ (mentor / mentee)." };
+  const field = findBuiltinField(input.role, String(input.fieldKey ?? ""));
+  if (!field) return { ok: false, message: "Không có câu này trên form." };
+  if (field.locked) return { ok: false, message: "Câu này bị khoá, không sửa được." };
+  const label = clean(input.label, QUESTION_LABEL_MAX);
+  if (label.length > QUESTION_LABEL_MAX) return { ok: false, message: `Câu hỏi tối đa ${QUESTION_LABEL_MAX} ký tự.` };
+  const description = clean(input.description, QUESTION_DESCRIPTION_MAX);
+  if (description.length > QUESTION_DESCRIPTION_MAX) {
+    return { ok: false, message: `Mô tả tối đa ${QUESTION_DESCRIPTION_MAX} ký tự.` };
+  }
+  return {
+    ok: true,
+    role: input.role,
+    fieldKey: field.key,
+    label: label && label !== field.label ? label : null,
+    description: description && description !== field.description ? description : null
+  };
+}
+
 /** Hoán vị thứ tự: trả về cặp (id, sort_order mới) cần ghi, hoặc null nếu không đổi được. */
 export function planQuestionMove(
-  questions: readonly Pick<FormQuestion, "id" | "role" | "sortOrder">[],
+  questions: readonly Pick<FormQuestion, "id" | "role" | "sortOrder" | "anchorField">[],
   questionId: string,
   direction: "up" | "down"
 ): Array<{ id: string; sortOrder: number }> | null {
   const target = questions.find((q) => q.id === questionId);
   if (!target) return null;
-  const siblings = questions.filter((q) => q.role === target.role).sort((a, b) => a.sortOrder - b.sortOrder);
+  const siblings = questions.filter((q) => q.role === target.role && q.anchorField === target.anchorField).sort((a, b) => a.sortOrder - b.sortOrder);
   const index = siblings.findIndex((q) => q.id === questionId);
   const swapWith = direction === "up" ? index - 1 : index + 1;
   if (swapWith < 0 || swapWith >= siblings.length) return null;
