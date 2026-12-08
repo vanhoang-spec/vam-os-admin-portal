@@ -43,12 +43,28 @@ export type FormSubmission = {
   phones: string[];
 };
 
-export type MatchedBy = "email" | "phone" | "name";
+export type MatchedBy = "email" | "phone" | "name" | "duyet";
 export const MATCHED_BY_LABELS: Record<MatchedBy, string> = {
   email: "Email",
   phone: "Số điện thoại",
-  name: "Họ tên — cần xem lại"
+  name: "Họ tên — cần xem lại",
+  duyet: "Admin duyệt tay"
 };
+
+/**
+ * VAM00040 đợt 2: quyết định tay cho một dòng "Cần xem xét" (bảng custom_form_roster_decisions).
+ * nguoi = lần nộp là của ứng viên personId; vai_khac = người ở vai kia; ngoai = người ngoài hệ thống.
+ */
+export type ReviewDecisionKind = "nguoi" | "vai_khac" | "ngoai";
+export const REVIEW_DECISION_KINDS: readonly ReviewDecisionKind[] = ["nguoi", "vai_khac", "ngoai"];
+export type ReviewDecision = { responseId: string; kind: ReviewDecisionKind; personId: string | null; decidedAt: string };
+export function reviewDecisionLabel(kind: ReviewDecisionKind, role: RosterCheckRole): string {
+  if (kind === "nguoi") return `Là ${ROSTER_CHECK_ROLE_LABELS[role].toLowerCase()} trong danh sách`;
+  if (kind === "vai_khac") return `Là ${role === "mentee" ? "mentor" : "mentee"}, không phải ${ROSTER_CHECK_ROLE_LABELS[role].toLowerCase()}`;
+  return "Người ngoài hệ thống";
+}
+/** Một dòng đã duyệt tay — hiện riêng để còn bỏ duyệt được. */
+export type DecidedEntry = { submission: FormSubmission; decision: ReviewDecision; person: RosterPerson | null };
 
 export type SubmittedEntry = {
   person: RosterPerson;
@@ -84,6 +100,8 @@ export type RosterCheckResult = {
   outsiders: OutsiderEntry[];
   /** Trùng một phần — không tính đã nộp, không tính ngoài danh sách. */
   review: ReviewEntry[];
+  /** Dòng trùng một phần đã có quyết định tay còn hợp lệ. */
+  decided: DecidedEntry[];
 };
 
 export function normalizeMatchEmail(value: unknown): string {
@@ -130,14 +148,18 @@ function index(people: RosterPerson[], keys: (p: RosterPerson) => string[]): Map
   return map;
 }
 
-const RANK: Record<MatchedBy, number> = { email: 0, phone: 1, name: 2 };
+const RANK: Record<MatchedBy, number> = { email: 0, phone: 1, name: 2, duyet: 3 };
 
 export function checkFormAgainstRoster(input: {
   role: RosterCheckRole;
   /** Mọi thành viên chính thức của mùa, cả hai vai — để nhận ra người nộp nhầm vai. */
   people: RosterPerson[];
   submissions: FormSubmission[];
+  /** Quyết định tay đã lưu cho vai này. Chỉ áp vào dòng trùng một phần — không đè khớp chắc chắn. */
+  decisions?: ReviewDecision[];
 }): RosterCheckResult {
+  const decisionByResponse = new Map((input.decisions ?? []).map((d) => [d.responseId, d]));
+  const decided: DecidedEntry[] = [];
   const target = input.people.filter((p) => p.roles.includes(input.role));
   const others = input.people.filter((p) => !p.roles.includes(input.role));
   // Chuẩn hoá cả hai phía ở đây, không trông vào người gọi: một email còn chữ hoa là một người nộp
@@ -199,6 +221,22 @@ export function checkFormAgainstRoster(input: {
           phone: status(phones, phonesOf(p.phones).filter(Boolean))
         }))
         .sort((a, b) => a.person.name.localeCompare(b.person.name, "vi") || a.person.personId.localeCompare(b.person.personId));
+      const decision = decisionByResponse.get(submission.responseId);
+      // Quyết định "nguoi" chỉ còn hợp lệ khi người đó vẫn là ứng viên: dữ liệu đổi (người rời danh
+      // sách, email sửa) thì dòng quay lại "Cần xem xét" thay vì lặng lẽ tính cho người không còn khớp.
+      const chosen = decision?.kind === "nguoi" ? candidates.find((c) => c.person.personId === decision.personId)?.person ?? null : null;
+      if (decision && chosen) {
+        const entry = hits.get(chosen.personId) ?? { person: chosen, submissions: [], matchedBy: "duyet" as MatchedBy };
+        entry.submissions.push(submission);
+        hits.set(chosen.personId, entry);
+        decided.push({ submission, decision, person: chosen });
+        continue;
+      }
+      if (decision && decision.kind !== "nguoi") {
+        outsiders.push({ submission, note: `Đã duyệt: ${reviewDecisionLabel(decision.kind, input.role)}` });
+        decided.push({ submission, decision, person: null });
+        continue;
+      }
       review.push({ submission, candidates });
       continue;
     }
@@ -220,6 +258,7 @@ export function checkFormAgainstRoster(input: {
     submitted: submitted.sort((a, b) => byName2(a.person, b.person)),
     notSubmitted: target.filter((p) => !hits.has(p.personId)).sort(byName2),
     outsiders: outsiders.sort((a, b) => byNewest(a.submission, b.submission)),
-    review: review.sort((a, b) => byNewest(a.submission, b.submission))
+    review: review.sort((a, b) => byNewest(a.submission, b.submission)),
+    decided: decided.sort((a, b) => byNewest(a.submission, b.submission))
   };
 }

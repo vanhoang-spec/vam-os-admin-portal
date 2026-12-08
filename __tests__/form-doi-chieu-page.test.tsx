@@ -8,6 +8,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ check: null as any }));
 vi.mock("server-only", () => ({}));
+// useFormState cần Server Action thật; giả nó ở react-dom (đúng nguồn React 18.3 — nếu mã đổi sang
+// useActionState của "react" thì bản giả này không áp và ca test vỡ).
+vi.mock("react-dom", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-dom")>()),
+  useFormState: (action: unknown, initial: unknown) => [initial, action],
+  useFormStatus: () => ({ pending: false })
+}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/form-roster-check", () => ({
   checkFormRoster: vi.fn(async () => h.check),
   parseRosterRole: (v: unknown) => (v === "mentor" ? "mentor" : "mentee")
@@ -45,6 +53,13 @@ beforeEach(() => {
         notSubmitted: [person("p3", "Lê Văn Chưa", "chua@gmail.com"), person("p4", "Phạm Cũng Chưa", "cungchua@gmail.com")],
         outsiders: [
           { submission: { responseId: "r9", createdAt: "2026-10-25T03:00:00Z", name: "loan", emails: ["loan@yahoo.com"], phones: [] }, note: "Email/SĐT trùng mentor Đặng Phạm Minh Loan — không phải mentee" }
+        ],
+        decided: [
+          {
+            submission: { responseId: "r7", createdAt: "2026-10-25T05:00:00Z", name: "Vy Tran", emails: ["vy.khac@yahoo.com"], phones: [] },
+            decision: { responseId: "r7", kind: "nguoi", personId: "p2", decidedAt: "2026-12-08T02:30:00Z" },
+            person: person("p2", "Trần Lương Yến Vy", "vy@gmail.com")
+          }
         ]
       }
     }
@@ -77,6 +92,24 @@ describe("trang đối chiếu", () => {
     expect(review).toContain("Phạm Cũng Chưa: họ tên khác, email khớp, SĐT thiếu");
     expect(section(html, "roster-outsiders")).toContain("không phải mentee");
     expect(section(html, "roster-outsiders")).not.toContain("Lê Văn Chưa");
+  });
+
+  it("VAM00040 đợt 2: mỗi dòng Cần xem xét có ô duyệt đủ ứng viên + vai kia + người ngoài; dòng đã duyệt có nút bỏ duyệt", async () => {
+    const html = await render();
+    const review = section(html, "roster-review");
+    expect(review).toContain('data-testid="roster-decision-form"');
+    expect(review).toContain('name="responseId" value="r5"');
+    expect(review).toContain('value="nguoi:p3"');
+    expect(review).toContain('value="nguoi:p4"');
+    expect(review).toContain("Là mentor, không phải mentee");
+    expect(review).toContain("Người ngoài hệ thống");
+    const decided = section(html, "roster-decided");
+    expect(decided).toContain("Đã duyệt tay (1)");
+    expect(decided).toContain("Là Trần Lương Yến Vy");
+    // Giờ Việt Nam (test chạy TZ=UTC): 02:30Z → 09:30.
+    expect(decided).toContain("09:30");
+    expect(decided).toContain('name="responseId" value="r7"');
+    expect(decided).toContain("Bỏ duyệt");
   });
 
   it("link tải CSV và nút chuyển vai mang đúng vai đang xem", async () => {
