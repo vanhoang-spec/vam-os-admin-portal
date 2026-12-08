@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, createContext, useContext } from "react";
 import { cn } from "@/lib/utils";
+import { customQuestionFieldName, type BuiltinWording, type FormQuestion } from "@/lib/application-form-questions-core";
 import { ApplySubmitButton } from "./submit-button";
 import { MissingFieldsSummary, useMissingFields } from "./missing-fields";
 import { RETURNING_MENTOR_GUIDANCE, type ApplyActionState } from "@/lib/apply-types";
@@ -12,6 +13,61 @@ import {
   type AutosaveData,
   type AutosaveValue
 } from "@/lib/autosave";
+
+/** Chữ đã sửa + câu hỏi chèn giữa form (VAM00051). Rỗng = form như mã nguồn. */
+export const FormCustomizationContext = createContext<{
+  wording: BuiltinWording;
+  questions: readonly FormQuestion[];
+}>({ wording: {}, questions: [] });
+
+/**
+ * Bọc một ô nhập: thay chữ theo mã trường, rồi hiện các câu hỏi bổ sung neo sau nó.
+ * Chỉ chữ đổi — `name` và `options` đi nguyên, nên dữ liệu nộp lên không đổi hình.
+ */
+function customizable<P extends { name: string; label: string; helpText?: string }>(Base: (props: P) => React.ReactNode) {
+  return function CustomizableField(props: P) {
+    const { wording, questions } = useContext(FormCustomizationContext);
+    const changed = wording[props.name];
+    return (
+      <>
+        <Base {...props} label={changed?.label ?? props.label} helpText={changed?.description ?? props.helpText} />
+        {questions
+          .filter((question) => question.anchorField === props.name)
+          .map((question) => (
+            <CustomQuestionField key={question.id} question={question} />
+          ))}
+      </>
+    );
+  };
+}
+
+export const TextField = customizable(BaseTextField);
+export const PhoneField = customizable(BasePhoneField);
+export const TextAreaField = customizable(BaseTextAreaField);
+export const SelectField = customizable(BaseSelectField);
+export const CheckboxGroupField = customizable(BaseCheckboxGroupField);
+export const RadioGroupField = customizable(BaseRadioGroupField);
+export const LockedChoiceField = customizable(BaseLockedChoiceField);
+
+export function CustomQuestionField({ question }: { question: FormQuestion }) {
+  const props = {
+    name: customQuestionFieldName(question.id),
+    label: question.label,
+    required: question.required,
+    helpText: question.description || undefined
+  };
+  const options = question.options.map((option) => ({ value: option, label: option }));
+  switch (question.fieldType) {
+    case "long_text":
+      return <BaseTextAreaField {...props} rows={4} />;
+    case "single_choice":
+      return <BaseRadioGroupField {...props} options={options} />;
+    case "multi_choice":
+      return <BaseCheckboxGroupField {...props} options={options} />;
+    default:
+      return <BaseTextField {...props} />;
+  }
+}
 
 /** The draft being restored into this render, or null when there is none. */
 export const AutosaveContext = createContext<AutosaveData | null>(null);
@@ -268,7 +324,7 @@ function OtherCompanionInput({ name, label }: { name: string; label: string }) {
   );
 }
 
-export function TextField({
+function BaseTextField({
   name,
   label,
   type = "text",
@@ -332,7 +388,7 @@ export function TextField({
   );
 }
 
-export function PhoneField({
+function BasePhoneField({
   name,
   label,
   required,
@@ -426,7 +482,7 @@ export function NumberField({
   );
 }
 
-export function TextAreaField({
+function BaseTextAreaField({
   name,
   label,
   required,
@@ -495,7 +551,7 @@ export function TextAreaField({
   );
 }
 
-export function SelectField({
+function BaseSelectField({
   name,
   label,
   required,
@@ -541,7 +597,7 @@ export function SelectField({
   );
 }
 
-export function CheckboxGroupField({
+function BaseCheckboxGroupField({
   name,
   label,
   required,
@@ -634,7 +690,7 @@ export function CheckboxGroupField({
  * trước khi khóa không được tick lại lựa chọn đã khóa. Server vẫn tự quyết giá trị
  * cuối cùng.
  */
-export function LockedChoiceField({
+function BaseLockedChoiceField({
   name,
   label,
   helpText,
@@ -682,7 +738,7 @@ export function LockedChoiceField({
   );
 }
 
-export function RadioGroupField({
+function BaseRadioGroupField({
   name,
   label,
   required,

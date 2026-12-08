@@ -1,8 +1,11 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { Card, ErrorBox, PageHeader } from "@/components/ui";
 import { FORM_QUESTION_ROLES } from "@/lib/application-form-questions-core";
 import { readFormQuestionsForAdmin } from "@/lib/application-form-questions";
+import { BUILTIN_FIELDS } from "@/lib/application-form-catalog";
 import { QuestionEditor } from "./question-editor";
+import { WordingEditor } from "./wording-editor";
 
 export const dynamic = "force-dynamic";
 
@@ -30,11 +33,12 @@ export default async function ApplicationFormQuestionsPage() {
     <>
       <PageHeader
         title={TITLE}
-        description={`Câu hỏi bổ sung hiện ở cuối form mentor / mentee của đợt ${result.intakeBatchCode}, trước phần cam kết. Thay đổi chỉ áp cho đơn nộp từ lúc lưu; đơn đã nộp giữ nguyên câu hỏi và câu trả lời như lúc nộp.`}
+        description={`Toàn bộ form mentor / mentee của đợt ${result.intakeBatchCode} theo đúng thứ tự hiện. Thay đổi chỉ áp cho đơn nộp từ lúc lưu; câu trả lời đã nộp giữ nguyên.`}
       />
       <p className="mb-4 text-sm text-slate-600">
-        Các câu cố định (họ tên, email, SĐT, trường, cam kết…) bị khoá vì hệ thống chấm điểm, ghép cặp và xuất file
-        dùng chúng; chữ quanh form sửa ở{" "}
+        🔒 là câu khoá (họ tên, email, SĐT, trường, cam kết…). Câu còn lại sửa được câu chữ và mô tả; loại câu và lựa chọn
+        trả lời giữ nguyên vì hệ thống chấm điểm, ghép cặp và xuất file dùng chúng — khi xem đơn và xuất file vẫn hiện tên
+        câu cũ, nên đừng đổi sang ý khác. Câu hỏi thêm mới chèn được vào giữa form. Chữ quanh form sửa ở{" "}
         <Link href="/admin/seasons-forms/form-texts" className="text-vam-green underline">
           Chữ trên form
         </Link>
@@ -42,20 +46,33 @@ export default async function ApplicationFormQuestionsPage() {
       </p>
       {FORM_QUESTION_ROLES.map((role) => {
         const questions = result.questions.filter((q) => q.role === role);
+        const fields = BUILTIN_FIELDS[role];
+        const anchored = (key: string | null) =>
+          questions.filter((q) => {
+            const anchor = fields.some((f) => f.anchor && f.key === q.anchorField) ? q.anchorField : null;
+            return anchor === key;
+          });
+        const editors = (list: typeof questions) =>
+          list.map((question, index) => (
+            <div key={`${question.id}-${question.anchorField}`} className="border-l-4 border-vam-green pl-2">
+              <QuestionEditor role={role} question={question} isFirst={index === 0} isLast={index === list.length - 1} />
+            </div>
+          ));
         return (
           <Card key={role} className="mb-6">
             <h2 className="text-lg font-semibold text-vam-ink">{ROLE_TITLE[role]}</h2>
-            <div className="mt-3 grid gap-4">
-              {questions.length === 0 ? <p className="text-sm text-slate-500">Chưa có câu hỏi bổ sung.</p> : null}
-              {questions.map((question, index) => (
-                <QuestionEditor
-                  key={question.id}
-                  role={role}
-                  question={question}
-                  isFirst={index === 0}
-                  isLast={index === questions.length - 1}
-                />
+            <div className="mt-3 grid gap-2">
+              {fields.map((field, index) => (
+                <Fragment key={field.key}>
+                  {field.section !== fields[index - 1]?.section ? (
+                    <h3 className="mt-3 text-sm font-semibold text-vam-ink">{field.section}</h3>
+                  ) : null}
+                  <WordingEditor role={role} field={field} current={result.wording[role][field.key]} />
+                  {editors(anchored(field.key))}
+                </Fragment>
               ))}
+              {anchored(null).length > 0 ? <h3 className="mt-3 text-sm font-semibold text-vam-ink">Câu hỏi bổ sung</h3> : null}
+              {editors(anchored(null))}
               <details className="rounded-md border border-dashed border-vam-line p-3">
                 <summary className="cursor-pointer text-sm font-medium text-vam-green">+ Thêm câu hỏi</summary>
                 <div className="mt-3">

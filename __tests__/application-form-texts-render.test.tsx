@@ -100,8 +100,8 @@ describe("2. phần chân dung và liên hệ mentor", () => {
 
 describe("3. trang công khai đọc chữ sau cổng đóng/mở, và truyền chữ xuống form", () => {
   it.each([
-    ["app/apply/mentor/page.tsx", "<ApplyMentorForm applyToken={carriedToken} texts={texts} customQuestions={customQuestions} />", "mentor.header.title"],
-    ["app/apply/mentee/page.tsx", "<ApplyMenteeForm applyToken={carriedToken} texts={texts} customQuestions={customQuestions} />", "mentee.header.title"]
+    ["app/apply/mentor/page.tsx", "<ApplyMentorForm applyToken={carriedToken} texts={texts} customQuestions={customQuestions} wording={wording} />", "mentor.header.title"],
+    ["app/apply/mentee/page.tsx", "<ApplyMenteeForm applyToken={carriedToken} texts={texts} customQuestions={customQuestions} wording={wording} />", "mentee.header.title"]
   ])("%s", (file, formLine, titleKey) => {
     const page = readFileSync(file, "utf8");
     const closed = page.indexOf('if (gate.status === "closed")');

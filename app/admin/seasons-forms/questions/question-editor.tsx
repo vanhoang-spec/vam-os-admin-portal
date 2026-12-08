@@ -19,6 +19,7 @@ import {
   type FormQuestionRole,
   type FormQuestionType
 } from "@/lib/application-form-questions-core";
+import { BUILTIN_FIELDS } from "@/lib/application-form-catalog";
 
 const FIELD_CLASS =
   "mt-1 w-full rounded-md border border-vam-line bg-white px-3 py-2 text-sm leading-6 text-vam-ink outline-none focus:border-vam-green focus:ring-2 focus:ring-vam-mint";
@@ -56,6 +57,19 @@ export function QuestionEditor({
         <label className="text-sm font-medium text-vam-ink">
           Mô tả (tuỳ chọn)
           <textarea name="description" defaultValue={question?.description ?? ""} maxLength={QUESTION_DESCRIPTION_MAX} rows={2} className={FIELD_CLASS} />
+        </label>
+        <label className="text-sm font-medium text-vam-ink">
+          Vị trí trên form
+          <select name="anchor_field" defaultValue={question?.anchorField ?? ""} className={FIELD_CLASS}>
+            <option value="">Cuối form, mục “Câu hỏi bổ sung”</option>
+            {BUILTIN_FIELDS[role]
+              .filter((field) => field.anchor)
+              .map((field) => (
+                <option key={field.key} value={field.key}>
+                  Sau: {field.label}
+                </option>
+              ))}
+          </select>
         </label>
         <div className="flex flex-wrap items-end gap-4">
           <label className="text-sm font-medium text-vam-ink">

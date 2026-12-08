@@ -1,7 +1,7 @@
 import { FormRichText } from "@/components/form-rich-text";
 import { evaluateApplyGate } from "@/lib/apply-gate";
 import { getApplicationFormTexts } from "@/lib/application-form-texts";
-import { getActiveFormQuestions } from "@/lib/application-form-questions-read";
+import { getActiveFormQuestions, getBuiltinWording } from "@/lib/application-form-questions-read";
 import { ClosedFormView, PilotModeBanner } from "../_components/gate-views";
 import { ApplyMentorForm } from "./apply-mentor-form";
 
@@ -37,6 +37,7 @@ export default async function ApplyMentorPage(props: { searchParams?: Promise<{ 
   // chữ mặc định — không bao giờ là một form trống hay một form đóng.
   const texts = await getApplicationFormTexts();
   const customQuestions = await getActiveFormQuestions("mentor");
+  const wording = await getBuiltinWording("mentor");
 
   return (
     <>
@@ -56,7 +57,7 @@ export default async function ApplyMentorPage(props: { searchParams?: Promise<{ 
         />
       </header>
 
-      <ApplyMentorForm applyToken={carriedToken} texts={texts} customQuestions={customQuestions} />
+      <ApplyMentorForm applyToken={carriedToken} texts={texts} customQuestions={customQuestions} wording={wording} />
     </>
   );
 }
