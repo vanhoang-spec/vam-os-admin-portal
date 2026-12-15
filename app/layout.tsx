@@ -39,6 +39,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     publicRoute === "document" ||
     // Form tùy chỉnh công khai (/f/<mã>) — người điền không có tài khoản nào.
     publicRoute === "custom_form" ||
+    // Hai link Báo ban tổ chức — Mentoring issue: người điền là mentor/mentee không có tài khoản.
+    publicRoute === "mentoring_issue" ||
     publicRoute === "renewal" ||
     publicRoute === "blog"
   ) {

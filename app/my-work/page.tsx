@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getCurrentAdminUser } from "@/lib/admin-auth";
 import { getApplications, getMyApplicationReviews } from "@/lib/data";
-import { canReview } from "@/lib/permissions";
+import { canHandleMentoringIssues, canReview } from "@/lib/permissions";
 import { getAdminScopeContext, getScopeFilter } from "@/lib/program-scope";
 import { buildMyWorkItems, type MyWorkSourceApplication } from "@/lib/my-work";
 import { getBookedInterviewTimes } from "@/lib/interview-schedule";
@@ -10,6 +10,9 @@ import { MyWorkClient } from "./my-work-client";
 import { CanDocBaoLoi } from "@/components/bao-loi/can-doc-bao-loi";
 import { CanDocMaThanhVien } from "@/components/can-doc-ma-thanh-vien";
 import { canBrowseParticipants } from "@/lib/read-access";
+import { issueConViec } from "@/lib/mentoring-issues";
+import { buildMyWorkIssueItems } from "@/lib/my-work-issues";
+import { MyWorkIssuesCard } from "@/components/my-work-issues-card";
 
 /**
  * CÔNG VIỆC CỦA TÔI — the personal recruitment work inbox.
@@ -30,13 +33,22 @@ import { canBrowseParticipants } from "@/lib/read-access";
  *
  * `buildMyWorkItems` re-applies the same assignee filter on the rows it is
  * handed, so the personal guarantee does not rest on one query staying correct.
+ *
+ * NGUỒN THỨ HAI (16/12/2026): báo cáo Mentoring issue còn Mới / Đang xử lý, đọc thẳng từ bảng gốc
+ * (lib/my-work-issues.ts). Không giao riêng ai: mọi người xử lý cùng thấy. Support team vào được trang
+ * này chỉ vì nguồn này — phần phân công tuyển chọn của họ vẫn là việc giao cho chính tài khoản đó.
  */
 export const dynamic = "force-dynamic";
 
 export default async function MyWorkPage() {
   const adminUser = await getCurrentAdminUser();
   if (!adminUser?.id) redirect("/login");
-  if (!canReview(adminUser.role)) redirect("/");
+  if (!canReview(adminUser.role) && !canHandleMentoringIssues(adminUser.role)) redirect("/");
+
+  // issueConViec tự kiểm quyền: vai trò không xử lý issue (Reviewer) nhận danh sách rỗng.
+  const issuesResult = await issueConViec();
+  const issueCard = <MyWorkIssuesCard items={buildMyWorkIssueItems(issuesResult.ok ? issuesResult.value : [])} />;
+  const issueError = issuesResult.ok ? null : issuesResult.error;
 
   const scopeContext = await getAdminScopeContext();
   if (scopeContext.scopeError) {
@@ -44,6 +56,8 @@ export default async function MyWorkPage() {
       <>
         <PageHeader title="Công việc của tôi" description="Không thể xác minh phạm vi dữ liệu." />
         <ErrorBox message={scopeContext.scopeError} />
+        <ErrorBox message={issueError} />
+        {issueCard}
       </>
     );
   }
@@ -95,7 +109,8 @@ export default async function MyWorkPage() {
       {/* Reviewer vào được trang này nhưng không xem được danh sách Mentor mà thẻ dẫn tới (VAM00036). */}
       {canBrowseParticipants(adminUser.role) ? <CanDocMaThanhVien /> : null}
       <CanDocBaoLoi />
-      <ErrorBox message={reviewsResult.error ?? applicationsResult.error} />
+      <ErrorBox message={reviewsResult.error ?? applicationsResult.error ?? issueError} />
+      {issueCard}
       <MyWorkClient items={items} />
     </>
   );

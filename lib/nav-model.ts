@@ -11,7 +11,8 @@ import {
   canUseAiTools,
   canEditInterviewRubric,
   canViewMenteeSessionStatus,
-  canManageBaoLoi
+  canManageBaoLoi,
+  canHandleMentoringIssues
 } from "@/lib/permissions";
 import {
   canBrowseApplications,
@@ -130,6 +131,26 @@ export function navModuleFor(groups: readonly NavGroupDef[], activeHref: string 
     if (withChildren(direct).some((i) => i.href === activeHref)) return { label: group.label, items: direct };
   }
   return null;
+}
+
+/**
+ * Nhánh “Issue” trong Vận hành (anh Hoàng 16/12/2026): báo cáo Mentoring issue từ hai link công khai.
+ * Cùng predicate trang /operations/issues/* tự kiểm; thêm vào CẢ nhánh admin tier lẫn nhánh Support team
+ * (support_team có menu Vận hành riêng, ngắn hơn) — không để route mở mà không có đường tới.
+ */
+export const ISSUE_NAV_KEY = "issues";
+function issueSubGroup(role: string | undefined): NavSubGroupDef[] {
+  if (!canHandleMentoringIssues(role)) return [];
+  return [
+    {
+      key: ISSUE_NAV_KEY,
+      label: "Issue",
+      items: [
+        { href: "/operations/issues/mentee", label: "Mentee's issue" },
+        { href: "/operations/issues/mentor", label: "Mentor's issue" }
+      ]
+    }
+  ];
 }
 
 function roleIn(role: string | undefined, allowed: string[]) {
@@ -293,7 +314,8 @@ export function buildNavGroups(adminUser: CurrentAdminUser | null): NavGroupDef[
     // who can hold a recruitment assignment. The requirement is that assigned
     // work is obvious immediately after login, and a link buried inside
     // "Ứng tuyển" is exactly the manual hunt this screen replaces.
-    showReviews ? { key: "my-work", label: "Công việc của tôi", href: "/my-work" } : null,
+    // Support team vào đây để thấy Mentoring issue còn nợ việc (16/12/2026) — cùng predicate trang tự kiểm.
+    showReviews || canHandleMentoringIssues(role) ? { key: "my-work", label: "Công việc của tôi", href: "/my-work" } : null,
     role === "super_admin"
       ? {
           key: "dashboard",
@@ -311,6 +333,7 @@ export function buildNavGroups(adminUser: CurrentAdminUser | null): NavGroupDef[
           items: [
             { href: "/operations", label: "Tổng quan vận hành" },
             { href: "/operations/tasks", label: "Nhiệm vụ & phân công" },
+            ...issueSubGroup(role),
             { href: "/operations/monthly", label: "Báo cáo tháng" },
             { href: "/operations/intelligence", label: "Phân tích mùa" },
             // canComposeEmailTemplate phủ đủ ba vai trò của showAdminTier, nên
@@ -336,6 +359,7 @@ export function buildNavGroups(adminUser: CurrentAdminUser | null): NavGroupDef[
               label: "Vận hành",
               items: [
                 { href: "/operations", label: "Tổng quan vận hành" },
+                ...issueSubGroup(role),
                 { href: "/operations/mail", label: "Mail" },
                 // Support team là nhóm chính làm form tuyển người (BTC 15/10/2026).
                 ...(canManageCustomForms(role) ? [{ href: "/forms", label: "Form tùy chỉnh" }] : []),

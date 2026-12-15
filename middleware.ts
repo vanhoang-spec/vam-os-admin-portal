@@ -211,6 +211,14 @@ function isParticipantPath(pathname: string): boolean {
   );
 }
 
+/** Hai link công khai của Mentoring issue. Có hoặc không có dấu / cuối. */
+const MENTORING_ISSUE_PUBLIC_PATHS = ["/mentor/bao-btc-mentoring-issue", "/mentee/bao-btc-mentoring-issue"] as const;
+
+function isMentoringIssuePublicPath(pathname: string): boolean {
+  const path = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  return (MENTORING_ISSUE_PUBLIC_PATHS as readonly string[]).includes(path);
+}
+
 export async function middleware(request: NextRequest) {
   if (
     request.nextUrl.pathname.startsWith("/register/") ||
@@ -244,6 +252,9 @@ export async function middleware(request: NextRequest) {
     // Form tùy chỉnh công khai (BTC 15/10/2026): người điền là sinh viên, người ngoài — không ai có
     // tài khoản. Trang chỉ hiện form đang công khai; ai được tạo/xem form kiểm ở lib/custom-forms.ts.
     request.nextUrl.pathname.startsWith("/f/") ||
+    // Báo ban tổ chức — Mentoring issue (anh Hoàng 16/12/2026): mentor/mentee không có tài khoản. Đúng HAI
+    // đường, so khớp nguyên văn: không mở cả tiền tố /mentor/ hay /mentee/ cho người ngoài.
+    isMentoringIssuePublicPath(request.nextUrl.pathname) ||
     // Blog: bài công khai phải đọc được mà không cần đăng nhập — đó là cả lý do
     // nó tồn tại. Phép quyết định bài nào ra được ngoài nằm ở lib/blog-core.ts,
     // chạy trên máy chủ cho từng bài; middleware chỉ mở cửa đường dẫn.
@@ -271,6 +282,8 @@ export async function middleware(request: NextRequest) {
           ? "renewal"
           : request.nextUrl.pathname.startsWith("/f/")
           ? "custom_form"
+          : isMentoringIssuePublicPath(request.nextUrl.pathname)
+          ? "mentoring_issue"
           : request.nextUrl.pathname.startsWith("/ve/")
             ? "ticket"
             : request.nextUrl.pathname === "/blog" ||

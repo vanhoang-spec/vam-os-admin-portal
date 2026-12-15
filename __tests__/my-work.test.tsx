@@ -588,7 +588,10 @@ describe("10. My Work adds no persistence of its own", () => {
     "app/my-work/my-work-client.tsx",
     "app/my-work/work-drawer.tsx",
     "app/my-work/layout.tsx",
-    "components/my-work-card.tsx"
+    "components/my-work-card.tsx",
+    // Nguồn thứ hai (Mentoring issue, 16/12/2026): cũng chỉ là view trên bảng gốc.
+    "lib/my-work-issues.ts",
+    "components/my-work-issues-card.tsx"
   ];
 
   test("no My Work source performs a write of any kind", () => {

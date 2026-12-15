@@ -477,6 +477,11 @@ const SUBMISSION_BONUS_ROUTES = ["/admin/seasons-forms/bonus-points"];
 // làm form tuyển người; reviewer và viewer thì không: câu trả lời có họ tên, email, SĐT, CCCD.
 const CUSTOM_FORM_ROUTES = ["/forms"];
 
+// Báo ban tổ chức — Mentoring issue (16/12/2026). Bốn vai trò của canHandleMentoringIssues, trong nhánh
+// “Issue” của Vận hành — CẢ menu admin tier lẫn menu riêng của support_team. support_team còn thấy thêm
+// “Công việc của tôi”, nơi báo cáo còn nợ việc hiện cho cả nhóm. reviewer và viewer thì không.
+const MENTORING_ISSUE_ROUTES = ["/operations/issues/mentee", "/operations/issues/mentor"];
+
 const EXPECTED_ROUTES: Record<CurrentAdminUser["role"], string[]> = {
   viewer:       ["/"],
   // support_team là nhóm thật sự viết thư cho người tham gia, nên nó soạn
@@ -485,13 +490,13 @@ const EXPECTED_ROUTES: Record<CurrentAdminUser["role"], string[]> = {
   //
   // Từ 11/09/2026 support_team cũng mời reviewer và giao hồ sơ, nên thấy đúng
   // hai màn hình đó — nhưng vẫn không thấy /reviews hay /interviews.
-  support_team: [...BASE_ROUTE_ARR, "/interviews/ket-qua-mentor", "/interviews/mentee-offline", "/operations/mail", "/reviews/assign-bulk", "/reviews/reviewer-pool", ...LOGIN_ACCOUNT_ROUTES, ...AI_TOOL_ROUTES, ...SUBMISSION_BONUS_ROUTES, ...MENTEE_SESSION_STATUS_ROUTES, ...CUSTOM_FORM_ROUTES],
+  support_team: [...BASE_ROUTE_ARR, "/interviews/ket-qua-mentor", "/interviews/mentee-offline", "/operations/mail", "/reviews/assign-bulk", "/reviews/reviewer-pool", ...LOGIN_ACCOUNT_ROUTES, ...AI_TOOL_ROUTES, ...SUBMISSION_BONUS_ROUTES, ...MENTEE_SESSION_STATUS_ROUTES, ...CUSTOM_FORM_ROUTES, ...MENTORING_ISSUE_ROUTES, "/my-work"],
   reviewer:     ["/", ...HELPER_REVIEW_ROUTES],
-  core_team:    [...BASE_ROUTE_ARR, ...OPS_ADMIN_ROUTES, ...REVIEW_ROUTES, ...STAFFING_ROUTES, ...ADMIN_TIER_ROUTES, ...LOGIN_ACCOUNT_ROUTES, ...AI_TOOL_ROUTES, ...SUBMISSION_BONUS_ROUTES, ...MENTEE_SESSION_STATUS_ROUTES, ...INTERVIEW_RUBRIC_ROUTES, ...CUSTOM_FORM_ROUTES],
+  core_team:    [...BASE_ROUTE_ARR, ...OPS_ADMIN_ROUTES, ...REVIEW_ROUTES, ...STAFFING_ROUTES, ...ADMIN_TIER_ROUTES, ...LOGIN_ACCOUNT_ROUTES, ...AI_TOOL_ROUTES, ...SUBMISSION_BONUS_ROUTES, ...MENTEE_SESSION_STATUS_ROUTES, ...INTERVIEW_RUBRIC_ROUTES, ...CUSTOM_FORM_ROUTES, ...MENTORING_ISSUE_ROUTES],
   // Từ 13/10/2026 admin thấy "/admin/users": BTC giao admin đổi thành viên Core team.
   // Từ 27/10/2026 super_admin + admin thấy "/admin/bao-loi" (canManageBaoLoi): duyệt báo lỗi / góp ý.
-  admin:        [...BASE_ROUTE_ARR, ...OPS_ADMIN_ROUTES, ...REVIEW_ROUTES, ...STAFFING_ROUTES, ...ADMIN_TIER_ROUTES, "/admin/users", "/admin/bao-loi", ...LOGIN_ACCOUNT_ROUTES, ...AI_TOOL_ROUTES, ...SUBMISSION_BONUS_ROUTES, ...MENTEE_SESSION_STATUS_ROUTES, ...INTERVIEW_RUBRIC_ROUTES, ...MENTOR_CONFIRMATION_ROUTES, ...CUSTOM_FORM_ROUTES],
-  super_admin:  [...SUPER_ADMIN_BASE_ROUTES, ...OPS_ADMIN_ROUTES, ...REVIEW_ROUTES, ...STAFFING_ROUTES, ...ADMIN_TIER_ROUTES, "/admin/users", "/admin/bao-loi", ...LOGIN_ACCOUNT_ROUTES, ...AI_TOOL_ROUTES, ...SUBMISSION_BONUS_ROUTES, ...MENTEE_SESSION_STATUS_ROUTES, ...INTERVIEW_RUBRIC_ROUTES, ...MENTOR_CONFIRMATION_ROUTES, ...CUSTOM_FORM_ROUTES],
+  admin:        [...BASE_ROUTE_ARR, ...OPS_ADMIN_ROUTES, ...REVIEW_ROUTES, ...STAFFING_ROUTES, ...ADMIN_TIER_ROUTES, "/admin/users", "/admin/bao-loi", ...LOGIN_ACCOUNT_ROUTES, ...AI_TOOL_ROUTES, ...SUBMISSION_BONUS_ROUTES, ...MENTEE_SESSION_STATUS_ROUTES, ...INTERVIEW_RUBRIC_ROUTES, ...MENTOR_CONFIRMATION_ROUTES, ...CUSTOM_FORM_ROUTES, ...MENTORING_ISSUE_ROUTES],
+  super_admin:  [...SUPER_ADMIN_BASE_ROUTES, ...OPS_ADMIN_ROUTES, ...REVIEW_ROUTES, ...STAFFING_ROUTES, ...ADMIN_TIER_ROUTES, "/admin/users", "/admin/bao-loi", ...LOGIN_ACCOUNT_ROUTES, ...AI_TOOL_ROUTES, ...SUBMISSION_BONUS_ROUTES, ...MENTEE_SESSION_STATUS_ROUTES, ...INTERVIEW_RUBRIC_ROUTES, ...MENTOR_CONFIRMATION_ROUTES, ...CUSTOM_FORM_ROUTES, ...MENTORING_ISSUE_ROUTES],
 };
 
 function sortedRoutes(arr: string[]) {
