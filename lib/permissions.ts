@@ -672,6 +672,15 @@ export function canManageBaoLoi(role?: string | null) {
 }
 
 /**
+ * Báo ban tổ chức — Mentoring issue (anh Hoàng 16/12/2026): xem danh sách, chi tiết, nghe bản thu, đổi
+ * trạng thái và ghi chú nội bộ. Core team + Support team là người xử lý, admin tier đi kèm. Reviewer và
+ * Viewer không: báo cáo mang tên người thật và lời kể về một người khác.
+ */
+export function canHandleMentoringIssues(role?: string | null) {
+  return ["super_admin", "admin", "core_team", "support_team"].includes(role || "");
+}
+
+/**
  * Xuất Excel hồ sơ + phiếu đánh giá của mentee phỏng vấn trực tiếp (VAM00023). Một file chứa họ tên, email,
  * SĐT, MSSV, câu trả lời đơn và nhận xét của nhiều người, nên HẸP hơn quyền xem màn hình phỏng vấn (Support
  * và mentor xem được màn hình nhưng không tải được): chỉ nhóm được xem mọi phiếu, cùng canAssignReview. Người

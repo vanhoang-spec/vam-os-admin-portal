@@ -154,6 +154,25 @@
  *   - That bucket is touched in exactly one server-only file (lib/mail-anh.ts).
  *
  * Section 3f pins this path.
+ *
+ * RE-CLASSIFIED 16/12/2026 for voice notes on the public "Báo ban tổ chức — Mentoring issue" forms
+ * (anh Hoàng: "gõ chữ HOẶC thu âm"), PENDING the programme owner's sign-off in the PR. It is the fifth
+ * bucket and the first that holds AUDIO, uploaded by people who are not signed in. No image decoder is
+ * involved at any point:
+ *
+ *   - The browser records with MediaRecorder and PUTs the clip STRAIGHT to the private bucket
+ *     'mentoring-issue-audio' (audio/webm|ogg|mp4|aac|wav only, 5 MB cap, no storage policy for the browser
+ *     roles, supabase/migrations/20261216090000_mentoring_issue_reports.sql) through a signed upload URL
+ *     minted, rate-limited per hashed IP, for a server-generated path <hashed IP>/<uuid>.
+ *   - Before the report row is written the server reads at most the first 64 bytes of the clip (one
+ *     ranged fetch of a 60-second signed URL) to decide the file type from its signature (EBML/OggS/ftyp/
+ *     RIFF-WAVE); a clip that fails is removed. Those bytes go only to that signature check: nothing is
+ *     decoded, re-encoded or served from this origin, nothing goes through next/image.
+ *   - Listening uses short-lived signed download URLs on the Supabase host in a plain <audio>, minted only
+ *     after the staff permission gate.
+ *   - That bucket is touched in exactly one server-only file (lib/mentoring-issue-audio.ts).
+ *
+ * Section 3g pins this path.
  */
 import { readFileSync, readdirSync, existsSync } from "fs";
 import { join } from "path";
@@ -260,7 +279,7 @@ describe("3. no same-origin path can serve attacker-controlled image bytes", () 
     const offenders = sourceFiles()
       .filter((file) => /storage\s*\.\s*from\(|createSignedUrl|getPublicUrl/.test(readFileSync(file, "utf8")))
       .map(relative);
-    expect(offenders.sort()).toEqual(["lib/bao-loi-anh.ts", "lib/custom-form-anh.ts", "lib/mail-anh.ts", "lib/mail-dinh-kem.ts"]);
+    expect(offenders.sort()).toEqual(["lib/bao-loi-anh.ts", "lib/custom-form-anh.ts", "lib/mail-anh.ts", "lib/mail-dinh-kem.ts", "lib/mentoring-issue-audio.ts"]);
   });
 
   it("file uploads are the two CSV importers, the AI tools' single input and the interview Handbook input", () => {
@@ -326,7 +345,8 @@ describe("3b. AI tool uploads never reach an image decoder", () => {
     const takers = sourceFiles()
       .filter((file) => /arrayBuffer\(\)|\.stream\(\)/.test(readFileSync(file, "utf8")))
       .map(relative);
-    expect(takers).toEqual(["lib/ai/uploads.ts"]);
+    // lib/mentoring-issue-audio.ts reads at most 64 bytes of an AUDIO clip for its signature (section 3g).
+    expect(takers).toEqual(["lib/ai/uploads.ts", "lib/mentoring-issue-audio.ts"]);
   });
 
   it("that file checks the bytes before extracting, and hands them only to the text extractor", () => {
@@ -552,6 +572,35 @@ describe("3f. Mail body images never reach this server or the optimizer", () => 
     expect(chon.match(/accept=/g)).toHaveLength(1);
     expect(chon).toMatch(/fetch\(link\.signedUrl, \{\s*method: "PUT"/);
     expect(chon).not.toMatch(/arrayBuffer\(\)|\.stream\(\)|FormData|next\/image/);
+  });
+});
+
+describe("3g. Mentoring issue voice notes never reach an image decoder", () => {
+  const kho = readFileSync(join(repoRoot, "lib/mentoring-issue-audio.ts"), "utf8");
+  const core = readFileSync(join(repoRoot, "lib/mentoring-issue-core.ts"), "utf8");
+  const recorder = readFileSync(join(repoRoot, "components/mentoring-issue/audio-recorder.tsx"), "utf8");
+  const migration = readFileSync(join(repoRoot, "supabase/migrations/20261216090000_mentoring_issue_reports.sql"), "utf8");
+
+  it("the storage module is server-only, touches one bucket, and reads only a 64-byte signature", () => {
+    expect(kho).toMatch(/^import "server-only";/);
+    expect(kho).not.toMatch(/storage\s*\.from\((?!KHO_AM_THANH\))/);
+    expect(kho).toContain("const BYTE_DAU = 64;");
+    expect(kho).toContain("range: `bytes=0-${BYTE_DAU - 1}`");
+    expect(kho).toContain(".subarray(0, BYTE_DAU)");
+    expect(kho.match(/arrayBuffer\(\)/g)).toHaveLength(1);
+    expect(kho).not.toMatch(/\.upload\(|\.download\(|getPublicUrl|Buffer\.|new Response|NextResponse|sharp|image\//);
+  });
+
+  it("the bucket is private and accepts only audio types, with no browser policy", () => {
+    expect(migration).toMatch(/values \('mentoring-issue-audio', 'mentoring-issue-audio', false, 5242880,/);
+    expect(migration).not.toMatch(/create policy/i);
+    expect(migration).not.toMatch(/'image\/|text\/html|javascript/i);
+    expect(core).not.toMatch(/"image\//);
+  });
+
+  it("the browser uploads straight to the signed URL and never hands the server the bytes", () => {
+    expect(recorder).toMatch(/fetch\(link\.signedUrl, \{\s*method: "PUT"/);
+    expect(recorder).not.toMatch(/arrayBuffer\(\)|\.stream\(\)|FormData|next\/image/);
   });
 });
 

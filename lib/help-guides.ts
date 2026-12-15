@@ -249,7 +249,8 @@ export const HELP_GUIDES: Record<string, HelpGuide> = {
       "Bấm “Mở toàn màn hình” nếu cần chỗ đọc đơn rộng hơn; bấm “Đóng” hoặc phím Esc để quay về đúng chỗ cũ trong danh sách."
     ],
     notes: [
-      "Dành cho Super admin, Admin, Core team và Reviewer. Mỗi người chỉ thấy việc giao cho chính mình, kể cả Super admin. Support team và Viewer không vào được.",
+      "Dành cho Super admin, Admin, Core team, Support team và Reviewer. Mỗi người chỉ thấy việc tuyển chọn giao cho chính mình, kể cả Super admin. Viewer không vào được.",
+      "Thẻ vàng “Mentoring issue cần xử lý” (Super admin, Admin, Core team, Support team): báo cáo mentor/mentee gửi qua link Báo ban tổ chức còn “Mới” hoặc “Đang xử lý”. Không giao riêng ai — cả nhóm cùng thấy; bấm “Mở” để xử lý. Đổi sang “Đã xử lý” thì báo cáo tự rời thẻ.",
       "Việc bị huỷ phân công, chuyển cho người khác, hoặc hồ sơ đã rút/đã có kết quả cuối sẽ tự rời khỏi danh sách của bạn.",
       "Nhãn “Sắp đến hạn” hiện khi còn dưới 2 ngày tới hạn. Việc “Cần làm rõ” được tính vào “Đang làm”, không phải “Hoàn tất”."
     ],
@@ -289,6 +290,60 @@ export const HELP_GUIDES: Record<string, HelpGuide> = {
       "Ô sửa nhanh chỉ hiện cho 8 việc đầu mỗi bảng; hãy lọc hẹp lại để thấy việc cần sửa. File “Export CSV” có tên mentee/mentor, chỉ dùng nội bộ."
     ],
     updated: "02/10/2026"
+  },
+  "/operations/issues/mentee": {
+    title: "Mentee's issue",
+    summary: "Báo cáo mentor gửi ban tổ chức về mentee của mình (chưa liên hệ, quá bận, im lặng, nhiều lần huỷ hẹn…), để Core team và Support team theo dõi và xử lý.",
+    steps: [
+      "Bấm “Tất cả”, “Mới”, “Đang xử lý” hoặc “Đã xử lý” để lọc theo trạng thái; số trong ngoặc là số báo cáo của từng trạng thái.",
+      "Danh sách xếp mới nhất trước; cột “Gửi lúc (giờ VN)” theo giờ Việt Nam. Dòng cuối bảng ghi tổng số báo cáo đang hiện.",
+      "Bấm vào một dòng để mở chi tiết: người gửi, tên mentor, tên mentee, các vấn đề đã chọn, nội dung khác và đề xuất (chữ + nút nghe bản thu nếu có).",
+      "Ở khung “Xử lý”, chọn trạng thái, ghi chú nội bộ nếu cần, rồi bấm “Lưu”."
+    ],
+    notes: [
+      "Mentee's issue = mentor báo về mentee.",
+      "Link gửi cho người tham gia: mentor dùng /mentor/bao-btc-mentoring-issue, mentee dùng /mentee/bao-btc-mentoring-issue — không cần đăng nhập. Danh sách vấn đề có 7 mục, mục 7 “Nội dung khác” bắt buộc gõ chữ hoặc thu âm.",
+      "Mở được: Super admin, Admin, Core team, Support team. Reviewer, Viewer không vào được.",
+      "Tên ghi đúng như người điền nhập. Hệ thống tự dò khớp tên với cặp ghép đang hoạt động của mùa hiện tại để hiện link “Hồ sơ” / “Mở cặp ghép”; không khớp thì chỉ hiện tên.",
+      "Bản thu chỉ nghe được trong 15 phút sau khi mở trang; hết hạn thì tải lại trang. Báo cáo còn “Mới” / “Đang xử lý” cũng hiện trong “Công việc của tôi”."
+    ],
+    updated: "16/12/2026"
+  },
+  "/operations/issues/mentor": {
+    title: "Mentor's issue",
+    summary: "Báo cáo mentee gửi ban tổ chức về mentor của mình (chưa liên hệ, quá bận, im lặng, nhiều lần huỷ hẹn…), để Core team và Support team theo dõi và xử lý.",
+    steps: [
+      "Bấm “Tất cả”, “Mới”, “Đang xử lý” hoặc “Đã xử lý” để lọc theo trạng thái; số trong ngoặc là số báo cáo của từng trạng thái.",
+      "Danh sách xếp mới nhất trước; cột “Gửi lúc (giờ VN)” theo giờ Việt Nam. Dòng cuối bảng ghi tổng số báo cáo đang hiện.",
+      "Bấm vào một dòng để mở chi tiết: người gửi, tên mentor, tên mentee, các vấn đề đã chọn, nội dung khác và đề xuất (chữ + nút nghe bản thu nếu có).",
+      "Ở khung “Xử lý”, chọn trạng thái, ghi chú nội bộ nếu cần, rồi bấm “Lưu”."
+    ],
+    notes: [
+      "Mentor's issue = mentee báo về mentor.",
+      "Link gửi cho người tham gia: mentor dùng /mentor/bao-btc-mentoring-issue, mentee dùng /mentee/bao-btc-mentoring-issue — không cần đăng nhập. Danh sách vấn đề có 7 mục, mục 7 “Nội dung khác” bắt buộc gõ chữ hoặc thu âm.",
+      "Mở được: Super admin, Admin, Core team, Support team. Reviewer, Viewer không vào được.",
+      "Tên ghi đúng như người điền nhập. Hệ thống tự dò khớp tên với cặp ghép đang hoạt động của mùa hiện tại để hiện link “Hồ sơ” / “Mở cặp ghép”; không khớp thì chỉ hiện tên.",
+      "Bản thu chỉ nghe được trong 15 phút sau khi mở trang; hết hạn thì tải lại trang. Báo cáo còn “Mới” / “Đang xử lý” cũng hiện trong “Công việc của tôi”."
+    ],
+    updated: "16/12/2026"
+  },
+  "/operations/issues": {
+    title: "Chi tiết Mentoring issue",
+    summary: "Một báo cáo Mentoring issue: ai gửi, gửi lúc nào, các vấn đề, nội dung khác, đề xuất, và khung xử lý (trạng thái + ghi chú nội bộ).",
+    steps: [
+      "Bấm “Tất cả”, “Mới”, “Đang xử lý” hoặc “Đã xử lý” để lọc theo trạng thái; số trong ngoặc là số báo cáo của từng trạng thái.",
+      "Danh sách xếp mới nhất trước; cột “Gửi lúc (giờ VN)” theo giờ Việt Nam. Dòng cuối bảng ghi tổng số báo cáo đang hiện.",
+      "Bấm vào một dòng để mở chi tiết: người gửi, tên mentor, tên mentee, các vấn đề đã chọn, nội dung khác và đề xuất (chữ + nút nghe bản thu nếu có).",
+      "Ở khung “Xử lý”, chọn trạng thái, ghi chú nội bộ nếu cần, rồi bấm “Lưu”."
+    ],
+    notes: [
+      "Mỗi lần “Lưu” ghi người xử lý, lúc xử lý xong và một dòng vào sổ thao tác quản trị.",
+      "Link gửi cho người tham gia: mentor dùng /mentor/bao-btc-mentoring-issue, mentee dùng /mentee/bao-btc-mentoring-issue — không cần đăng nhập. Danh sách vấn đề có 7 mục, mục 7 “Nội dung khác” bắt buộc gõ chữ hoặc thu âm.",
+      "Mở được: Super admin, Admin, Core team, Support team. Reviewer, Viewer không vào được.",
+      "Tên ghi đúng như người điền nhập. Hệ thống tự dò khớp tên với cặp ghép đang hoạt động của mùa hiện tại để hiện link “Hồ sơ” / “Mở cặp ghép”; không khớp thì chỉ hiện tên.",
+      "Bản thu chỉ nghe được trong 15 phút sau khi mở trang; hết hạn thì tải lại trang. Báo cáo còn “Mới” / “Đang xử lý” cũng hiện trong “Công việc của tôi”."
+    ],
+    updated: "16/12/2026"
   },
   "/operations/monthly": {
     title: "Báo cáo tháng",
