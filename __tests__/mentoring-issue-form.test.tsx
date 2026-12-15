@@ -58,7 +58,7 @@ function coMicro() {
 
 beforeEach(() => {
   h.gui.mockReset().mockImplementation(async () => ({ ok: true }));
-  h.xinLink.mockClear();
+  h.xinLink.mockReset().mockImplementation(async () => ({ path: "0123456789abcdef/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", signedUrl: "https://kho.test/upload/sign" }));
   fetchMock.mockClear();
   getUserMedia.mockReset().mockImplementation(async () => ({ getTracks: () => [{ stop: () => undefined }] }));
   vi.stubGlobal("fetch", fetchMock);
@@ -198,6 +198,57 @@ describe("thu âm", () => {
       noiDungKhac: "",
       noiDungKhacAmThanh: "0123456789abcdef/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
     });
+  });
+
+  async function thuMotBan(testId: string) {
+    await act(async () => {
+      fireEvent.click(screen.getByTestId(testId).querySelector("button")!);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Dừng" }));
+    });
+  }
+  const LOI_TAM = { ok: false, message: "Hệ thống đang bận — bạn thử lại sau ít phút nhé.", errors: {} };
+
+  it("máy chủ từ chối vì lỗi tạm rồi gửi lại → bản thu chỉ xin link + tải lên MỘT lần, lần 2 dùng lại đường dẫn", async () => {
+    coMicro();
+    h.gui.mockImplementationOnce(async () => LOI_TAM);
+    render(<MentoringIssueForm vai="mentor" />);
+    go(/Họ tên mentor/, "Nguyễn Văn A");
+    go(/^Họ tên mentee/, "Trần Thị B");
+    tick("1. Mentee chưa liên hệ");
+    await thuMotBan("mi-am-de-xuat-thu-am");
+    await bamGui();
+    expect(screen.getByRole("alert").textContent).toMatch(/đang bận/);
+    await bamGui();
+    expect(h.gui).toHaveBeenCalledTimes(2);
+    expect(h.xinLink).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const path = "0123456789abcdef/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    expect(h.gui.mock.calls[0][1]).toMatchObject({ deXuatAmThanh: path });
+    expect(h.gui.mock.calls[1][1]).toMatchObject({ deXuatAmThanh: path });
+    expect(screen.getByRole("status").textContent).toMatch(/Cảm ơn bạn/);
+  });
+
+  it("gửi lỗi, rồi xoá bản thu và THU LẠI → bản mới được tải lên mới, không dùng đường dẫn cũ", async () => {
+    coMicro();
+    h.gui.mockImplementationOnce(async () => LOI_TAM);
+    h.xinLink
+      .mockImplementationOnce(async () => ({ path: "0123456789abcdef/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", signedUrl: "https://kho.test/upload/1" }))
+      .mockImplementationOnce(async () => ({ path: "0123456789abcdef/11111111-2222-4333-8444-555555555555", signedUrl: "https://kho.test/upload/2" }));
+    render(<MentoringIssueForm vai="mentor" />);
+    go(/Họ tên mentor/, "Nguyễn Văn A");
+    go(/^Họ tên mentee/, "Trần Thị B");
+    tick("1. Mentee chưa liên hệ");
+    await thuMotBan("mi-am-de-xuat-thu-am");
+    await bamGui();
+    fireEvent.click(screen.getByRole("button", { name: "Xoá bản thu" }));
+    await thuMotBan("mi-am-de-xuat-thu-am");
+    await bamGui();
+    expect(h.xinLink).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect((fetchMock.mock.calls[1] as unknown as [string])[0]).toBe("https://kho.test/upload/2");
+    expect(h.gui.mock.calls[1][1]).toMatchObject({ deXuatAmThanh: "0123456789abcdef/11111111-2222-4333-8444-555555555555" });
   });
 
   it("Xoá bản thu → quay về nút Thu âm, không tải gì lên", async () => {

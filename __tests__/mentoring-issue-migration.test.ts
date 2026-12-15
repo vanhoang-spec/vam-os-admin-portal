@@ -117,6 +117,42 @@ describe("migration 20261216090000 — mentoring issue", () => {
     await expect(db.query("insert into admin_audit_log(action_type) values ('loai_la')")).rejects.toThrow();
   });
 
+  it("sổ link tải bản thu: RLS bật; anon/authenticated không đọc, không ghi; máy chủ thêm/sửa, không xoá; path duy nhất", async () => {
+    expect((await one<{ rls: boolean }>("select relrowsecurity as rls from pg_class where oid = 'public.mentoring_issue_audio_links'::regclass"))!.rls).toBe(true);
+    const INS = "insert into mentoring_issue_audio_links(ip_bam, path) values ($1, $2)";
+    for (const role of ["anon", "authenticated"]) {
+      expect(await rejected(role, "select * from mentoring_issue_audio_links")).toBe(true);
+      expect(await rejected(role, INS, ["0123456789abcdef", `0123456789abcdef/${role}`])).toBe(true);
+      expect(await rejected(role, "update mentoring_issue_audio_links set da_don_luc = now()")).toBe(true);
+    }
+    expect(await rejected("service_role", INS, ["0123456789abcdef", "0123456789abcdef/a"])).toBe(false);
+    await db.exec("set role service_role");
+    await db.query(INS, ["0123456789abcdef", "0123456789abcdef/b"]);
+    await db.exec("reset role");
+    expect(await rejected("service_role", INS, ["fedcba9876543210", "0123456789abcdef/b"])).toBe(true);
+    expect(await rejected("service_role", "update mentoring_issue_audio_links set da_don_luc = now()")).toBe(false);
+    expect(await rejected("service_role", "delete from mentoring_issue_audio_links")).toBe(true);
+    const idx = await db.query<{ n: string }>("select indexname as n from pg_indexes where tablename = 'mentoring_issue_audio_links' order by 1");
+    expect(idx.rows.map((r) => r.n)).toEqual(expect.arrayContaining(["mentoring_issue_audio_links_cap_luc_idx", "mentoring_issue_audio_links_ip_idx"]));
+  });
+
+  it("nối loại thao tác: định nghĩa dạng lạ (đếm nháy không khớp) → migration DỪNG, không viết đè ràng buộc", async () => {
+    const lab = new PGlite();
+    try {
+      await lab.exec(`
+        create role anon; create role authenticated; create role service_role bypassrls;
+        create table seasons(id uuid primary key); create table admin_users(id uuid primary key);
+        create table admin_audit_log(id uuid primary key default gen_random_uuid(), action_type text not null,
+          constraint admin_audit_log_action_type_check check (action_type = any (array['a''b'::text, 'c'::text])));
+      `);
+      await expect(lab.exec(SQL)).rejects.toThrow(/SCHEMA_CONTRACT_VIOLATION/);
+      const def = (await lab.query<{ d: string }>("select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'admin_audit_log_action_type_check'")).rows[0]!.d;
+      expect(def).not.toMatch(/mentoring_issue_update/);
+    } finally {
+      await lab.close();
+    }
+  }, 120_000);
+
   it("dán lại lần hai vẫn chạy, không mất dữ liệu", async () => {
     const before = (await one<{ n: number }>("select count(*)::int as n from mentoring_issue_reports"))!.n;
     await db.exec(SQL);

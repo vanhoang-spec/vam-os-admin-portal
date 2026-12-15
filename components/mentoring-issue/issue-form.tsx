@@ -8,7 +8,7 @@
  * Trang công khai: không hiện bất kỳ dữ liệu nào của hệ thống (không gợi ý tên, không đếm, không mã).
  * Mọi kiểm tra ở đây chỉ để báo sớm — máy chủ kiểm lại tất cả (lib/mentoring-issue-core.ts).
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { guiMentoringIssueAction } from "@/app/actions/mentoring-issue";
 import { AudioRecorder, taiAmThanhLen } from "@/components/mentoring-issue/audio-recorder";
 import { CHU_TOI_DA, TEN_TOI_DA } from "@/lib/mentoring-issue-core";
@@ -32,8 +32,21 @@ export function MentoringIssueForm({ vai }: { vai: MentoringIssueRole }) {
   const [thongBao, setThongBao] = useState("");
   const [dangGui, setDangGui] = useState(false);
   const [daGui, setDaGui] = useState(false);
+  // Đường dẫn trong kho của bản thu ĐÃ tải lên thành công, gắn với chính đối tượng Blob đó. Gửi lại sau
+  // một lần máy chủ từ chối thì dùng lại đường dẫn, không xin link + tải lên lần nữa (mỗi lần tải là một
+  // link bị đếm vào trần và một tệp mồ côi). Thu lại tạo Blob mới, xoá bản thu bỏ Blob — đường dẫn cũ
+  // tự không còn được dùng.
+  const daTaiRef = useRef(new WeakMap<Blob, string>());
 
   const coKhac = vanDe.includes(NOI_DUNG_KHAC);
+
+  async function duongDanBanThu(blob: Blob): Promise<string> {
+    const cu = daTaiRef.current.get(blob);
+    if (cu) return cu;
+    const path = await taiAmThanhLen(blob);
+    daTaiRef.current.set(blob, path);
+    return path;
+  }
 
   function doiVanDe(ma: string, chon: boolean) {
     setVanDe((cu) => (chon ? [...cu.filter((m) => m !== ma), ma] : cu.filter((m) => m !== ma)));
@@ -60,8 +73,8 @@ export function MentoringIssueForm({ vai }: { vai: MentoringIssueRole }) {
     setDangGui(true);
     setThongBao("");
     try {
-      const noiDungKhacAmThanh = coKhac && amKhac ? await taiAmThanhLen(amKhac) : null;
-      const deXuatAmThanh = amDeXuat ? await taiAmThanhLen(amDeXuat) : null;
+      const noiDungKhacAmThanh = coKhac && amKhac ? await duongDanBanThu(amKhac) : null;
+      const deXuatAmThanh = amDeXuat ? await duongDanBanThu(amDeXuat) : null;
       const kq = await guiMentoringIssueAction(vai, {
         tenNguoiBao,
         tenDoiPhuong,
@@ -76,6 +89,9 @@ export function MentoringIssueForm({ vai }: { vai: MentoringIssueRole }) {
         setDaGui(true);
         return;
       }
+      // Máy chủ báo lỗi ở ô có bản thu (tệp không đọc được — máy chủ đã xoá nó): bỏ đường dẫn đã nhớ.
+      if (kq.errors.noiDungKhac && amKhac) daTaiRef.current.delete(amKhac);
+      if (kq.errors.deXuat && amDeXuat) daTaiRef.current.delete(amDeXuat);
       setLoi(kq.errors);
       setThongBao(kq.message);
     } catch (error) {

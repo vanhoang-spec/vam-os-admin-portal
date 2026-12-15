@@ -11,7 +11,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { kiemIssueMoi, laDuongDanAmThanh, loaiAmThanhTuByteDau, mimeGocAmThanh } from "@/lib/mentoring-issue-core";
+import { ipTuTieuDe, kiemIssueMoi, laDuongDanAmThanh, loaiAmThanhTuByteDau, mimeGocAmThanh } from "@/lib/mentoring-issue-core";
 import { doKhopTen } from "@/lib/mentoring-issue-match";
 import { MENTORING_ISSUE_OPTIONS, NOI_DUNG_KHAC, mentoringIssueShortLabel } from "@/lib/mentoring-issue-options";
 import { buildMyWorkIssueItems, type MyWorkIssueSource } from "@/lib/my-work-issues";
@@ -207,5 +207,19 @@ describe("hai link công khai (middleware)", () => {
     const res = await run(p);
     expect(res.headers.get("x-middleware-request-x-vam-public-route")).toBeNull();
     expect(res.status).not.toBe(200);
+  });
+});
+
+describe("IP người gửi (chỉ để băm giới hạn tần suất)", () => {
+  const tieuDe = (o: Record<string, string>) => ({ get: (k: string) => o[k] ?? null });
+
+  it("ưu tiên x-vercel-forwarded-for (Vercel đặt, người gửi không chèn trước được) hơn x-forwarded-for", () => {
+    expect(ipTuTieuDe(tieuDe({ "x-vercel-forwarded-for": "203.0.113.9", "x-forwarded-for": "6.6.6.6, 203.0.113.9" }))).toBe("203.0.113.9");
+  });
+
+  it("không có tiêu đề của Vercel: phần tử ĐẦU của x-forwarded-for, rồi x-real-ip, rồi null", () => {
+    expect(ipTuTieuDe(tieuDe({ "x-forwarded-for": " 198.51.100.4 , 10.0.0.1" }))).toBe("198.51.100.4");
+    expect(ipTuTieuDe(tieuDe({ "x-vercel-forwarded-for": "  ", "x-real-ip": "192.0.2.1" }))).toBe("192.0.2.1");
+    expect(ipTuTieuDe(tieuDe({}))).toBeNull();
   });
 });

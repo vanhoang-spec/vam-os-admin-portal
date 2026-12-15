@@ -20,8 +20,7 @@ const h = vi.hoisted(() => ({
   hasClient: true,
   kiemLoai: vi.fn(async (_p: string): Promise<string | null> => "webm"),
   linkNghe: vi.fn(async (paths: readonly (string | null)[]) => paths.map((p) => (p ? `https://kho.test/nghe/${p}` : ""))),
-  capLink: vi.fn(async (thuMuc: string) => ({ path: `${thuMuc}/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee`, signedUrl: "https://kho.test/up" })),
-  demTai: vi.fn(async (): Promise<number | null> => 0)
+  capLink: vi.fn(async (thuMuc: string, _nowMs?: number): Promise<{ path: string; signedUrl: string } | null> => ({ path: `${thuMuc}/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee`, signedUrl: "https://kho.test/up" }))
 }));
 
 function query(table: string) {
@@ -54,12 +53,11 @@ vi.mock("@/lib/paged-read", () => ({
 vi.mock("@/lib/mentoring-issue-audio", () => ({
   kiemLoaiAmThanh: h.kiemLoai,
   linkNgheAmThanh: h.linkNghe,
-  capLinkTaiAmThanh: h.capLink,
-  demTaiLenGanDay: h.demTai
+  capLinkTaiAmThanh: h.capLink
 }));
 
 import { bamIp, capNhatIssue, chiTietIssue, dsIssue, guiMentoringIssue, issueConViec, xinLinkTaiAmThanh } from "@/lib/mentoring-issues";
-import { GUI_TOI_DA_MOI_GIO, TAI_AM_THANH_TOI_DA_MOI_GIO } from "@/lib/mentoring-issue-core";
+import { LOI_NHIEU_LUOT, TAN_SUAT } from "@/lib/mentoring-issue-core";
 
 const AUDIO = "0123456789abcdef/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 const AUDIO2 = "0123456789abcdef/11111111-2222-4333-8444-555555555555";
@@ -87,7 +85,6 @@ beforeEach(() => {
   h.kiemLoai.mockReset().mockImplementation(async () => "webm");
   h.linkNghe.mockClear();
   h.capLink.mockClear();
-  h.demTai.mockReset().mockImplementation(async () => 0);
 });
 
 describe("gửi từ form công khai", () => {
@@ -153,14 +150,26 @@ describe("gửi từ form công khai", () => {
     expect(writes()).toEqual([]);
   });
 
-  it("quá tần suất theo IP → không ghi; đếm đúng theo IP băm trong một giờ", async () => {
-    h.respond = (c) => (c.ops.some(([op, col]) => op === "eq" && col === "ip_bam") ? { count: GUI_TOI_DA_MOI_GIO, error: null } : { count: 0, error: null });
+  it("quá tần suất theo IP → không ghi, câu báo trung tính; đếm đúng theo IP băm trong một giờ", async () => {
+    h.respond = (c) => (c.ops.some(([op, col]) => op === "eq" && col === "ip_bam") ? { count: TAN_SUAT.baoCaoMoiIp, error: null } : { count: 0, error: null });
     const kq = await guiMentoringIssue("mentor", hopLe(), "1.1.1.1", NOW);
-    expect(kq.ok).toBe(false);
+    expect(kq).toMatchObject({ ok: false, message: LOI_NHIEU_LUOT });
+    // Người dùng chung IP (Wi-Fi trường) có thể chưa gửi lần nào: không được đổ lỗi "bạn gửi nhiều lần".
+    if (!kq.ok) expect(kq.message).not.toMatch(/bạn đã gửi/i);
     expect(writes()).toEqual([]);
     const dem = h.calls[0].ops;
     expect(dem).toContainEqual(["eq", "ip_bam", bamIp("1.1.1.1")]);
     expect(dem).toContainEqual(["gte", "gui_luc", new Date(NOW - 3600_000).toISOString()]);
+  });
+
+  it("ngưỡng: IP dưới trần 30 vẫn gửi được (dùng chung IP); trần chung 300 chặn", async () => {
+    expect(TAN_SUAT).toEqual({ baoCaoMoiIp: 30, linkThuAmMoiIp: 30, baoCaoToanBo: 300, linkThuAmToanBo: 200 });
+    h.respond = (c) => (c.ops.some(([op, col]) => op === "eq" && col === "ip_bam") ? { count: 29, error: null } : { count: 299, error: null });
+    expect(await guiMentoringIssue("mentor", hopLe(), "1.1.1.1", NOW)).toEqual({ ok: true });
+    h.calls.length = 0;
+    h.respond = (c) => (c.ops.some(([op, col]) => op === "eq" && col === "ip_bam") ? { count: 0, error: null } : { count: TAN_SUAT.baoCaoToanBo, error: null });
+    expect(await guiMentoringIssue("mentor", hopLe(), "1.1.1.1", NOW)).toMatchObject({ ok: false, message: LOI_NHIEU_LUOT });
+    expect(writes()).toEqual([]);
   });
 
   it("đọc đếm lỗi → không ghi (fail-closed)", async () => {
@@ -169,13 +178,11 @@ describe("gửi từ form công khai", () => {
     expect(writes()).toEqual([]);
   });
 
-  it("link tải bản thu: thư mục là IP băm; quá trần mỗi giờ hoặc đếm lỗi → không cấp", async () => {
+  it("link tải bản thu: chuyển IP BĂM (không IP thô) + giờ sang lib/mentoring-issue-audio (trần đếm ở đó)", async () => {
     expect(await xinLinkTaiAmThanh("1.1.1.1", NOW)).toMatchObject({ path: expect.stringMatching(new RegExp(`^${bamIp("1.1.1.1")}/`)) });
-    h.demTai.mockImplementation(async () => TAI_AM_THANH_TOI_DA_MOI_GIO);
+    expect(h.capLink).toHaveBeenCalledWith(bamIp("1.1.1.1"), NOW);
+    h.capLink.mockImplementationOnce(async () => null);
     expect(await xinLinkTaiAmThanh("1.1.1.1", NOW)).toBeNull();
-    h.demTai.mockImplementation(async () => null);
-    expect(await xinLinkTaiAmThanh("1.1.1.1", NOW)).toBeNull();
-    expect(h.capLink).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -260,6 +267,19 @@ describe("cập nhật — đường ghi hẹp", () => {
     expect(update.ops).toContainEqual(["eq", "id", ID]);
     const audit = writes().find((c) => c.table === "admin_audit_log")!;
     expect(audit.ops[0][1]).toMatchObject({ action_type: "mentoring_issue_update", actor_admin_user_id: "admin-7" });
+  });
+
+  it("sổ thao tác trả lỗi (supabase-js không ném) → vẫn ok nhưng GHI LOG lỗi, không nuốt im lặng", async () => {
+    const base = h.respond;
+    h.respond = (c) => (c.table === "admin_audit_log" ? { data: null, error: { message: "violates check constraint" } } : base(c));
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      expect(await capNhatIssue({ id: ID, trangThai: "dang_xu_ly", ghiChu: "" }, NOW)).toEqual({ ok: true });
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(log.mock.calls[0])).toMatch(/admin_audit_log.*violates check constraint/);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("trạng thái lạ, id lạ, ghi chú quá dài → không ghi gì", async () => {

@@ -57,6 +57,27 @@ alter table public.mentoring_issue_reports enable row level security;
 revoke all on public.mentoring_issue_reports from public, anon, authenticated, service_role;
 grant select, insert, update on public.mentoring_issue_reports to service_role;
 
+-- Sổ link tải bản thu: MỖI link máy chủ cấp là một dòng, ghi TRƯỚC khi trả link (ghi hỏng → không cấp).
+-- Vì sao cần sổ riêng: cấp link ký sẵn không tạo tệp nào trong kho, nên đếm tệp trong kho để giới hạn thì
+-- người lạ xin N link liền tay vẫn thấy đếm = 0 và nhận đủ N link (mỗi link sống 2 giờ, mỗi tệp 5 MB).
+-- Giới hạn tần suất đếm trên bảng này (theo IP băm và trần chung). da_don_luc: máy chủ đã xét dọn bản thu
+-- mồ côi của dòng này (tệp không báo cáo nào trỏ tới sau 3 giờ bị xoá khỏi kho) — đánh dấu, không xoá dòng.
+create table if not exists public.mentoring_issue_audio_links (
+  id uuid primary key default gen_random_uuid(),
+  ip_bam text not null check (char_length(ip_bam) <= 64),
+  path text not null unique check (char_length(path) <= 200),
+  cap_luc timestamptz not null default now(),
+  da_don_luc timestamptz
+);
+create index if not exists mentoring_issue_audio_links_ip_idx
+  on public.mentoring_issue_audio_links (ip_bam, cap_luc desc);
+create index if not exists mentoring_issue_audio_links_cap_luc_idx
+  on public.mentoring_issue_audio_links (cap_luc);
+
+alter table public.mentoring_issue_audio_links enable row level security;
+revoke all on public.mentoring_issue_audio_links from public, anon, authenticated, service_role;
+grant select, insert, update on public.mentoring_issue_audio_links to service_role;
+
 -- Kho âm thanh riêng. Không policy nào cho anon/authenticated: tải lên bằng link ký sẵn, nghe bằng link
 -- ký sẵn, cả hai do máy chủ cấp. Bọc điều kiện để môi trường thử không có schema storage vẫn chạy.
 do $bucket$
@@ -76,6 +97,10 @@ do $audit$
 declare
   v_def text;
   v_rebuilt text;
+  v_after text;
+  v_before_values text[];
+  v_after_values text[];
+  v_quotes integer;
 begin
   if to_regclass('public.admin_audit_log') is null then
     return;
@@ -85,18 +110,40 @@ begin
   if v_def is null or position(quote_literal('mentoring_issue_update') in v_def) > 0 then
     return;
   end if;
+  -- Đếm giá trị TRƯỚC khi nối (khuôn 20260920060000): số dấu nháy phải đúng gấp đôi số giá trị đọc được,
+  -- không thì định nghĩa có dạng lạ và phép nối bên dưới không chắc giữ nguyên danh sách cũ.
+  select array_agg(m[1] order by m[1]) into v_before_values
+    from regexp_matches(v_def, '''([^'']*)''::text', 'g') as m;
+  v_quotes := length(v_def) - length(replace(v_def, '''', ''));
+  if v_before_values is null or v_quotes <> cardinality(v_before_values) * 2 then
+    raise exception 'SCHEMA_CONTRACT_VIOLATION: đọc được % giá trị nhưng đếm được % dấu nháy',
+      coalesce(cardinality(v_before_values), 0), v_quotes;
+  end if;
   v_rebuilt := regexp_replace(v_def, '(\]\)+)$', ', ''mentoring_issue_update''::text\1');
   if v_rebuilt = v_def then
     raise exception 'Không nối thêm được loại thao tác vào: %', v_def;
   end if;
   execute 'alter table public.admin_audit_log drop constraint admin_audit_log_action_type_check';
   execute 'alter table public.admin_audit_log add constraint admin_audit_log_action_type_check ' || replace(v_rebuilt, 'CHECK ', 'check ');
+  -- Sau khi nối: đúng các giá trị cũ + đúng một giá trị mới. Mất một loại cũ nghĩa là những dòng nhật ký
+  -- loại đó lặng lẽ ngừng ghi được — lỗi chỉ lộ ra lúc cần nhật ký nhất.
+  select pg_get_constraintdef(c.oid) into v_after from pg_constraint c
+   where c.conrelid = 'public.admin_audit_log'::regclass and c.conname = 'admin_audit_log_action_type_check';
+  select array_agg(m[1] order by m[1]) into v_after_values
+    from regexp_matches(v_after, '''([^'']*)''::text', 'g') as m;
+  if coalesce(cardinality(v_after_values), 0) <> cardinality(v_before_values) + 1
+     or not (v_after_values @> v_before_values)
+     or not ('mentoring_issue_update' = any (v_after_values)) then
+    raise exception 'SCHEMA_CONTRACT_VIOLATION: trước % giá trị + 1 → sau % giá trị (mất giá trị cũ hoặc thừa giá trị lạ)',
+      cardinality(v_before_values), coalesce(cardinality(v_after_values), 0);
+  end if;
 end
 $audit$;
 
 do $check$
 declare
   t constant text := 'public.mentoring_issue_reports';
+  l constant text := 'public.mentoring_issue_audio_links';
   v_def text;
 begin
   if to_regclass(t) is null then
@@ -119,6 +166,30 @@ begin
   end if;
   if not exists (select 1 from pg_constraint where conrelid = t::regclass and conname = 'mentoring_issue_reports_khac_can_noi_dung') then
     raise exception 'SELF_CHECK: thiếu ràng buộc Nội dung khác';
+  end if;
+  -- Sổ link tải bản thu: thiếu nó thì máy chủ không cấp được link nào (fail-closed), nhưng phải biết ngay.
+  if to_regclass(l) is null then
+    raise exception 'SELF_CHECK: thiếu bảng mentoring_issue_audio_links';
+  end if;
+  if not exists (select 1 from pg_class where oid = l::regclass and relrowsecurity) then
+    raise exception 'SELF_CHECK: mentoring_issue_audio_links chưa bật RLS';
+  end if;
+  if has_table_privilege('anon', l, 'select') or has_table_privilege('anon', l, 'insert')
+     or has_table_privilege('anon', l, 'update') or has_table_privilege('anon', l, 'delete')
+     or has_table_privilege('authenticated', l, 'select') or has_table_privilege('authenticated', l, 'insert')
+     or has_table_privilege('authenticated', l, 'update') or has_table_privilege('authenticated', l, 'delete') then
+    raise exception 'SELF_CHECK: anon/authenticated còn đọc hoặc ghi được mentoring_issue_audio_links';
+  end if;
+  if not has_table_privilege('service_role', l, 'select') or not has_table_privilege('service_role', l, 'insert')
+     or not has_table_privilege('service_role', l, 'update') then
+    raise exception 'SELF_CHECK: máy chủ chưa đọc/ghi được mentoring_issue_audio_links';
+  end if;
+  if has_table_privilege('service_role', l, 'delete') then
+    raise exception 'SELF_CHECK: mentoring_issue_audio_links không được xoá từ ứng dụng';
+  end if;
+  if to_regclass('public.mentoring_issue_audio_links_ip_idx') is null
+     or to_regclass('public.mentoring_issue_audio_links_cap_luc_idx') is null then
+    raise exception 'SELF_CHECK: thiếu chỉ mục của mentoring_issue_audio_links';
   end if;
   if to_regclass('public.admin_audit_log') is not null then
     select pg_get_constraintdef(c.oid) into v_def from pg_constraint c

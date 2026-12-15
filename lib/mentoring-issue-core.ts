@@ -19,11 +19,40 @@ export const GHI_CHU_TOI_DA = 4000;
 /** Trần một bản thu (trùng file_size_limit của kho). ~3 phút ở 32 kbps chỉ ~0,7 MB; Safari có thể to hơn. */
 export const AM_THANH_TOI_DA_BYTE = 5 * 1024 * 1024;
 export const THU_AM_TOI_DA_GIAY = 180;
-/** Giới hạn tần suất theo IP (băm): số báo cáo / số lần xin link tải bản thu trong một giờ. */
-export const GUI_TOI_DA_MOI_GIO = 5;
-export const TAI_AM_THANH_TOI_DA_MOI_GIO = 8;
-/** Trần chung mỗi giờ cho cả hai link — chặn một đợt rác đổi IP liên tục làm đầy database. */
-export const GUI_TOI_DA_MOI_GIO_TOAN_BO = 200;
+/**
+ * MỌI ngưỡng tần suất của hai trang công khai, đếm trong một giờ trượt. Một chỗ duy nhất: sửa ở đây là
+ * đủ, cả máy chủ lẫn test đọc từ đây.
+ *
+ * Vì sao theo IP là 30 chứ không 5: mentor/mentee hay gửi từ Wi-Fi trường UEH hoặc mạng di động — hàng
+ * chục người dùng CHUNG một IP công cộng. Khi BTC gửi link hàng loạt, nhiều người bấm trong cùng một giờ;
+ * trần 5 chặn nhầm người thật chưa gửi lần nào. 30 báo cáo / 30 link thu âm mỗi giờ cho một IP đủ cho cả
+ * một phòng dùng chung mạng (mỗi báo cáo xin tối đa 2 link: Nội dung khác + Đề xuất).
+ *
+ * Vì sao vẫn chặn được kẻ spam: một IP gửi liên tục chỉ ghi được 30 dòng / giờ; kẻ đổi IP liên tục đụng
+ * trần CHUNG — 300 báo cáo / giờ (gấp nhiều lần lượt báo thật của cả một mùa trong một giờ) và 200 link
+ * thu âm / giờ (≤ 200 tệp × 5 MB = 1 GB / giờ là trần xấu nhất của kho, và tệp mồ côi bị dọn sau 3 giờ).
+ * Chạm trần chung thì mọi người đều phải chờ — đó là cái giá cố ý để database không bị làm đầy.
+ */
+export const TAN_SUAT = {
+  baoCaoMoiIp: 30,
+  linkThuAmMoiIp: 30,
+  baoCaoToanBo: 300,
+  linkThuAmToanBo: 200
+} as const;
+/** Câu báo khi chạm trần: trung tính — người nhận có thể chưa gửi lần nào (dùng chung IP với cả trường). */
+export const LOI_NHIEU_LUOT = "Hệ thống đang nhận nhiều lượt gửi — bạn thử lại sau ít phút nhé.";
+
+/**
+ * IP người gửi, chỉ để băm giới hạn tần suất. Ưu tiên x-vercel-forwarded-for: Vercel tự đặt, người gửi
+ * không chèn trước được; x-forwarded-for chỉ là đường lui (phần tử đầu), rồi x-real-ip.
+ */
+export function ipTuTieuDe(h: { get(name: string): string | null }): string | null {
+  for (const ten of ["x-vercel-forwarded-for", "x-forwarded-for", "x-real-ip"]) {
+    const ip = h.get(ten)?.split(",")[0]?.trim();
+    if (ip) return ip;
+  }
+  return null;
+}
 
 export const KHO_AM_THANH = "mentoring-issue-audio";
 
@@ -115,7 +144,8 @@ export type KetQuaKiem<T> = { ok: true; value: T } | { ok: false; errors: Record
 
 /**
  * Kiểm một báo cáo gửi từ form công khai. Trả lỗi theo từng ô (để form tô đỏ đúng ô).
- * Vai đến từ TRANG (tham số đã bind ở máy chủ), không từ ô nào trên form.
+ * Vai do trình duyệt gửi lên cùng lệnh gửi (trang nào gửi vai đó), nên người gửi tự đặt được: ở đây chỉ
+ * kiểm hình dạng. Vai KHÔNG phải ranh giới quyền — ai cũng mở được cả hai trang công khai.
  */
 export function kiemIssueMoi(vai: unknown, input: Record<string, unknown>): KetQuaKiem<IssueMoi> {
   const errors: Record<string, string> = {};

@@ -18,11 +18,10 @@ import { getSupabaseServiceRoleClient } from "@/lib/supabase-server";
 import { currentSeasonId } from "@/lib/match-profile";
 import { readAllPages, readAllPagesIn } from "@/lib/paged-read";
 import { newestFirst } from "@/lib/list-order";
-import { capLinkTaiAmThanh, demTaiLenGanDay, kiemLoaiAmThanh, linkNgheAmThanh, type LinkTaiAmThanh } from "@/lib/mentoring-issue-audio";
+import { capLinkTaiAmThanh, kiemLoaiAmThanh, linkNgheAmThanh, type LinkTaiAmThanh } from "@/lib/mentoring-issue-audio";
 import {
-  GUI_TOI_DA_MOI_GIO,
-  GUI_TOI_DA_MOI_GIO_TOAN_BO,
-  TAI_AM_THANH_TOI_DA_MOI_GIO,
+  LOI_NHIEU_LUOT,
+  TAN_SUAT,
   TRANG_THAI_CON_VIEC,
   kiemGhiChu,
   kiemIssueMoi,
@@ -49,16 +48,17 @@ export function bamIp(ip: string | null | undefined): string {
   return createHash("sha256").update(`vam-mentoring-issue:${value}`).digest("hex").slice(0, 16);
 }
 
-/** Form công khai xin link tải một bản thu. Không trả gì khác ngoài link. */
+/**
+ * Form công khai xin link tải một bản thu. Không trả gì khác ngoài link. Trần theo IP băm + trần chung
+ * đếm trên sổ link (lib/mentoring-issue-audio.ts), không đếm tệp trong kho.
+ */
 export async function xinLinkTaiAmThanh(ip: string | null, nowMs = Date.now()): Promise<LinkTaiAmThanh | null> {
-  const thuMuc = bamIp(ip);
-  const daTai = await demTaiLenGanDay(thuMuc, MOT_GIO, nowMs);
-  if (daTai === null || daTai >= TAI_AM_THANH_TOI_DA_MOI_GIO) return null;
-  return capLinkTaiAmThanh(thuMuc);
+  return capLinkTaiAmThanh(bamIp(ip), nowMs);
 }
 
 /**
- * Gửi một báo cáo từ form công khai. `vai` đến từ trang (đã bind ở máy chủ), mọi thứ khác từ trình duyệt.
+ * Gửi một báo cáo từ form công khai. `vai` cũng do trình duyệt gửi lên — chỉ kiểm hình dạng, không phải
+ * ranh giới quyền (ai cũng mở được cả hai trang).
  * Ô bẫy có chữ → trả "thành công" mà không ghi gì (bot không biết mình bị chặn).
  */
 export async function guiMentoringIssue(
@@ -79,10 +79,11 @@ export async function guiMentoringIssue(
     const tu = new Date(nowMs - MOT_GIO).toISOString();
     const rieng = await client.from(BANG).select("id", { count: "exact", head: true }).eq("ip_bam", ipBam).gte("gui_luc", tu);
     if (rieng.error) return fail(LOI_MAY_CHU);
-    if ((rieng.count ?? 0) >= GUI_TOI_DA_MOI_GIO) return fail("Bạn đã gửi nhiều lần trong một giờ qua. Ban tổ chức đã nhận — bạn thử lại sau nhé.");
+    // Câu báo trung tính: IP dùng chung (Wi-Fi trường, mạng di động) nên người nhận có thể chưa gửi lần nào.
+    if ((rieng.count ?? 0) >= TAN_SUAT.baoCaoMoiIp) return fail(LOI_NHIEU_LUOT);
     const chung = await client.from(BANG).select("id", { count: "exact", head: true }).gte("gui_luc", tu);
     if (chung.error) return fail(LOI_MAY_CHU);
-    if ((chung.count ?? 0) >= GUI_TOI_DA_MOI_GIO_TOAN_BO) return fail(LOI_MAY_CHU);
+    if ((chung.count ?? 0) >= TAN_SUAT.baoCaoToanBo) return fail(LOI_NHIEU_LUOT);
 
     for (const [path, field] of [
       [v.noiDungKhacAmThanh, "noiDungKhac"],
@@ -305,16 +306,15 @@ export async function capNhatIssue(input: { id: unknown; trangThai: unknown; ghi
   }
   const { error: e2 } = await nguoi.client.from(BANG).update(patch).eq("id", id);
   if (e2) return { ok: false, error: LOI_MAY_CHU };
-  try {
-    await nguoi.client.from("admin_audit_log").insert({
-      actor_admin_user_id: nguoi.id,
-      action_type: "mentoring_issue_update",
-      target_admin_user_id: null,
-      before_data: { id, trang_thai: truoc.trang_thai, ghi_chu_noi_bo: truoc.ghi_chu_noi_bo ?? null },
-      after_data: { id, trang_thai: trangThai, ghi_chu_noi_bo: ghiChu }
-    });
-  } catch {
-    /* sổ thao tác hỏng không được làm hỏng lần cập nhật đã thành công */
-  }
+  // supabase-js không ném lỗi mà trả `error`: phải đọc nó, không thì sổ hỏng (VD ràng buộc loại thao tác
+  // chưa có mentoring_issue_update) là im lặng mãi. Sổ hỏng vẫn không làm hỏng lần cập nhật đã thành công.
+  const { error: loiSo } = await nguoi.client.from("admin_audit_log").insert({
+    actor_admin_user_id: nguoi.id,
+    action_type: "mentoring_issue_update",
+    target_admin_user_id: null,
+    before_data: { id, trang_thai: truoc.trang_thai, ghi_chu_noi_bo: truoc.ghi_chu_noi_bo ?? null },
+    after_data: { id, trang_thai: trangThai, ghi_chu_noi_bo: ghiChu }
+  });
+  if (loiSo) console.error("[mentoring-issue] không ghi được admin_audit_log", { id, error: loiSo.message ?? String(loiSo) });
   return { ok: true };
 }

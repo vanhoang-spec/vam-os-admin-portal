@@ -10,13 +10,11 @@
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { capNhatIssue, guiMentoringIssue, xinLinkTaiAmThanh, type KetQuaCapNhat, type KetQuaGuiIssue } from "@/lib/mentoring-issues";
-import { laVaiIssue } from "@/lib/mentoring-issue-core";
+import { ipTuTieuDe, laVaiIssue } from "@/lib/mentoring-issue-core";
 
-/** IP người gửi, chỉ để băm giới hạn tần suất. Trên Vercel phần tử đầu của x-forwarded-for do Vercel đặt. */
+/** IP người gửi, chỉ để băm giới hạn tần suất (thứ tự tiêu đề: xem ipTuTieuDe). */
 async function ipNguoiGui(): Promise<string | null> {
-  const h = await headers();
-  const forwarded = h.get("x-forwarded-for")?.split(",")[0]?.trim();
-  return forwarded || h.get("x-real-ip")?.trim() || null;
+  return ipTuTieuDe(await headers());
 }
 
 export async function xinLinkTaiAmThanhAction(): Promise<{ path: string; signedUrl: string } | null> {
