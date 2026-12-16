@@ -7,6 +7,7 @@ import {
   RECIPIENT_ROLE_WORDS,
   buildRecipientValues,
   confirmBulkSend,
+  type BulkRecipient,
   describeRunResult,
   resolveAudienceChoice
 } from "@/lib/bulk-mail-core";
@@ -15,7 +16,14 @@ import { RECAP_AUDIENCE, countCcMentors } from "@/lib/bulk-mail-recap-core";
 import {
   RECAP_NOTICE_AUDIENCE,
   RECAP_STATS_ELSEWHERE_MESSAGE,
+  dropCrossDuplicates,
+  filterByRecapStatus,
+  includesMentee,
+  includesMentor,
+  mentorRecapTemplateProblem,
+  parseRecapNoticeChoice,
   parseRecapRange,
+  recapNoticeSignature,
   recapNoticeTemplateProblem,
   templateUsesRecapStats
 } from "@/lib/bulk-mail-recap-notice-core";
@@ -752,7 +760,31 @@ export async function readExternalEmailFileAction(
 // Mail thông báo recap (VAM00044) — cùng cổng `authorize()`, cùng đường lô với mọi lượt gửi khác
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Kiểm lại toàn bộ ô của form rồi dựng danh sách + số liệu; dùng chung cho xem trước, gửi thử, gửi. */
+type RecapNoticeTemplate = NonNullable<Awaited<ReturnType<typeof getEmailTemplate>>["row"]>;
+
+/** Mẫu thư của lượt gửi: đúng mùa đang gửi, đúng ô cần có. Id đến từ form nên kiểm lại ở đây. */
+async function loadRecapTemplate(
+  templateId: unknown,
+  seasonId: string,
+  problemOf: (row: RecapNoticeTemplate) => string | null,
+  label: string
+): Promise<{ ok: true; row: RecapNoticeTemplate } | { ok: false; message: string }> {
+  const id = String(templateId ?? "").trim();
+  if (!id) return { ok: false, message: `Chưa chọn ${label}.` };
+  const { row, error } = await getEmailTemplate(id);
+  if (error) return { ok: false, message: error };
+  if (!row) return { ok: false, message: `Không tìm thấy ${label}.` };
+  if (row.seasonId !== seasonId) return { ok: false, message: `${label[0].toUpperCase()}${label.slice(1)} này thuộc mùa khác.` };
+  const problem = problemOf(row);
+  if (problem) return { ok: false, message: problem };
+  return { ok: true, row };
+}
+
+/**
+ * Kiểm lại toàn bộ ô của form rồi dựng danh sách + số liệu; dùng chung cho xem trước, gửi thử, gửi.
+ * Đối tượng nhận, bộ lọc tình trạng recap và mùa đều quyết ở ĐÂY, trên máy chủ (VAM00056): ô chọn trên
+ * màn hình chỉ là gợi ý của người bấm.
+ */
 async function prepareRecapNotice(formData: FormData) {
   const auth = await authorize();
   if (!auth.ok) return { ok: false as const, message: auth.state.message ?? "Không có quyền." };
@@ -763,22 +795,55 @@ async function prepareRecapNotice(formData: FormData) {
   }
   const parsed = parseRecapRange(formData.get("from"), formData.get("to"));
   if (!parsed.ok) return { ok: false as const, message: parsed.message };
+  const choice = parseRecapNoticeChoice(formData.get("target"), formData.get("recap_filter"));
+  if (!choice.ok) return { ok: false as const, message: choice.message };
+  const wantMentee = includesMentee(choice.target);
+  const wantMentor = includesMentor(choice.target);
 
-  const templateId = String(formData.get("template_id") ?? "").trim();
-  if (!templateId) return { ok: false as const, message: "Chưa chọn mẫu thư." };
-  const { row, error } = await getEmailTemplate(templateId);
-  if (error) return { ok: false as const, message: error };
-  if (!row) return { ok: false as const, message: "Không tìm thấy mẫu thư." };
-  if (row.seasonId !== auth.seasonId) return { ok: false as const, message: "Mẫu thư này thuộc mùa khác." };
-  const problem = recapNoticeTemplateProblem(row);
-  if (problem) return { ok: false as const, message: problem };
+  let row: RecapNoticeTemplate | null = null;
+  if (wantMentee) {
+    const loaded = await loadRecapTemplate(formData.get("template_id"), auth.seasonId, recapNoticeTemplateProblem, "mẫu thư");
+    if (!loaded.ok) return { ok: false as const, message: loaded.message };
+    row = loaded.row;
+  }
+  let mentorRow: RecapNoticeTemplate | null = null;
+  if (wantMentor) {
+    const loaded = await loadRecapTemplate(formData.get("mentor_template_id"), auth.seasonId, mentorRecapTemplateProblem, "mẫu thư cho mentor");
+    if (!loaded.ok) return { ok: false as const, message: loaded.message };
+    mentorRow = loaded.row;
+  }
 
-  const list = await listRecapNoticeRecipients({ seasonId: auth.seasonId, range: parsed.range });
+  const list = await listRecapNoticeRecipients({ seasonId: auth.seasonId, range: parsed.range, ...(wantMentor ? { withMentors: true } : {}) });
   if (list.error || !list.stats) return { ok: false as const, message: list.error ?? "Không dựng được danh sách người nhận." };
-  return { ok: true as const, auth, range: parsed.range, row, partition: list.partition, stats: list.stats };
-}
+  if (wantMentor && !list.mentors) return { ok: false as const, message: "Không dựng được danh sách mentor." };
 
-type RecapNoticeTemplate = NonNullable<Awaited<ReturnType<typeof getEmailTemplate>>["row"]>;
+  const mentees: BulkRecipient[] = wantMentee ? filterByRecapStatus(list.partition.sendable, choice.filter) : [];
+  const deduped = dropCrossDuplicates(mentees, wantMentor && list.mentors ? filterByRecapStatus(list.mentors.sendable, choice.filter) : []);
+  const signature = recapNoticeSignature({
+    templateId: row?.id ?? "",
+    mentorTemplateId: mentorRow?.id ?? "",
+    from: toVietnamDateInput(parsed.range.from),
+    to: toVietnamDateInput(parsed.range.to),
+    target: choice.target,
+    filter: choice.filter
+  });
+  return {
+    ok: true as const,
+    auth,
+    range: parsed.range,
+    target: choice.target,
+    filter: choice.filter,
+    signature,
+    row,
+    mentorRow,
+    mentees,
+    mentors: deduped.mentors,
+    crossDuplicates: deduped.dropped,
+    menteeUnreachable: wantMentee ? list.partition.unreachable : [],
+    mentorUnreachable: wantMentor && list.mentors ? list.mentors.unreachable : [],
+    stats: list.stats
+  };
+}
 
 /** Điền mẫu đúng như `runEmailBatch` điền cho một người nhận. */
 function fillTemplate(row: RecapNoticeTemplate, values: Record<string, string>) {
@@ -789,6 +854,8 @@ function fillTemplate(row: RecapNoticeTemplate, values: Record<string, string>) 
   return { ok: true as const, subject: text.subject, body: text.body, html: html?.ok ? html.html : null };
 }
 
+const MENTOR_OPTION = "mentor:";
+
 export async function previewRecapNoticeAction(
   _previousState: RecapNoticePreviewState,
   formData: FormData
@@ -797,28 +864,55 @@ export async function previewRecapNoticeAction(
   try {
     const ready = await prepareRecapNotice(formData);
     if (!ready.ok) return failNotice(ready.message);
-    const { sendable, unreachable } = ready.partition;
-    if (!sendable.length) return failNotice("Mùa này chưa có mentee nào nhận được thư.");
+    const { mentees, mentors } = ready;
+    if (!mentees.length && !mentors.length) {
+      return failNotice(
+        ready.target === "mentee" && ready.filter === "all"
+          ? "Mùa này chưa có mentee nào nhận được thư."
+          : "Không có ai khớp đối tượng nhận và bộ lọc tình trạng recap đã chọn."
+      );
+    }
     const wanted = String(formData.get("person_id") ?? "").trim();
-    const person = wanted ? sendable.find((item) => item.personId === wanted) : sendable[0];
-    if (!person) return failNotice("Mentee chọn xem trước không có trong danh sách nhận thư.");
+    const pick = wanted.startsWith(MENTOR_OPTION)
+      ? { recipient: mentors.find((item) => item.personId === wanted.slice(MENTOR_OPTION.length)), row: ready.mentorRow, option: wanted }
+      : wanted
+        ? { recipient: mentees.find((item) => item.personId === wanted), row: ready.row, option: wanted }
+        : mentees.length
+          ? { recipient: mentees[0], row: ready.row, option: mentees[0].personId }
+          : { recipient: mentors[0], row: ready.mentorRow, option: `${MENTOR_OPTION}${mentors[0].personId}` };
+    if (!pick.recipient || !pick.row) return failNotice("Người chọn xem trước không có trong danh sách nhận thư.");
 
     const filled = fillTemplate(
-      ready.row,
-      buildRecipientValues({ kind: ready.row.kind, recipient: person, seasonCode: ready.auth.seasonCode })
+      pick.row,
+      buildRecipientValues({ kind: pick.row.kind, recipient: pick.recipient, seasonCode: ready.auth.seasonCode })
     );
     if (!filled.ok) return failNotice(filled.message);
+    const withMentors = ready.target !== "mentee";
     return {
       ok: true,
       message: null,
-      signature: [ready.row.id, toVietnamDateInput(ready.range.from), toVietnamDateInput(ready.range.to)].join("|"),
-      sendable: sendable.length,
-      unreachable: unreachable.map((item) => `${item.fullName}: ${item.reason}`),
+      signature: ready.signature,
+      sendable: mentees.length + mentors.length,
+      unreachable: [...ready.menteeUnreachable, ...ready.mentorUnreachable].map((item) => `${item.fullName}: ${item.reason}`),
       stats: ready.stats,
-      rows: sendable.map((item) => ({ personId: item.personId, fullName: item.fullName, count: item.recapStats?.count ?? 0 })),
-      personId: person.personId,
+      rows: mentees.map((item) => ({ personId: item.personId, fullName: item.fullName, count: item.recapStats?.count ?? 0 })),
+      personId: pick.option,
       subject: filled.subject,
-      html: filled.html ? dungThanThuHtml(filled.html) : textToHtmlEmail(filled.body)
+      html: filled.html ? dungThanThuHtml(filled.html) : textToHtmlEmail(filled.body),
+      ...(withMentors
+        ? {
+            menteeSendable: mentees.length,
+            mentorSendable: mentors.length,
+            mentorRows: mentors.map((item) => ({
+              personId: item.personId,
+              fullName: item.fullName,
+              count: item.recapStats?.count ?? 0,
+              mentees: item.mentorRecap?.length ?? 0
+            })),
+            mentorUnreachable: ready.mentorUnreachable.map((item) => `${item.fullName}: ${item.reason}`),
+            crossDuplicates: ready.crossDuplicates
+          }
+        : {})
     };
   } catch (error) {
     console.error("[previewRecapNoticeAction]", error);
@@ -828,8 +922,8 @@ export async function previewRecapNoticeAction(
 
 /**
  * Gửi thử tới chính người bấm. Không mở lô, không ghi gì ngoài dòng sổ thư của lá thử (như mọi bản thử).
- * Người bấm là mentee trong mùa thì lá thử mang số liệu thật của họ; không thì dữ liệu mẫu — không
- * bao giờ mượn dữ liệu của một mentee khác.
+ * Người bấm là mentee (hay mentor) trong mùa thì lá thử mang số liệu thật của họ; không thì dữ liệu mẫu —
+ * không bao giờ mượn dữ liệu của người khác. Chọn cả hai đối tượng thì nhận hai lá thử, mỗi mẫu một lá.
  */
 export async function sendTestRecapNoticeAction(
   _previousState: BulkMailActionState,
@@ -844,47 +938,61 @@ export async function sendTestRecapNoticeAction(
     const files = await attachmentsFromForm(formData, ready.auth);
     if (!files.ok) return files.state;
 
-    const self = ready.partition.sendable.find((item) => item.email === adminEmail);
-    const values = self
-      ? buildRecipientValues({ kind: ready.row.kind, recipient: self, seasonCode: ready.auth.seasonCode })
-      : {
-          ...sampleValues(ready.row.kind),
-          mua: ready.auth.seasonCode,
-          tu_ngay: toVietnamDateInput(ready.range.from),
-          den_ngay: toVietnamDateInput(ready.range.to)
-        };
-    const filled = fillTemplate(ready.row, values);
-    if (!filled.ok) return fail(filled.message);
+    const sampleFor = (row: RecapNoticeTemplate) => ({
+      ...sampleValues(row.kind),
+      mua: ready.auth.seasonCode,
+      tu_ngay: toVietnamDateInput(ready.range.from),
+      den_ngay: toVietnamDateInput(ready.range.to)
+    });
+    const letters: Array<{ row: RecapNoticeTemplate; prefix: string; self: BulkRecipient | undefined }> = [];
+    if (ready.row) letters.push({ row: ready.row, prefix: "[THỬ]", self: ready.mentees.find((item) => item.email === adminEmail) });
+    if (ready.mentorRow) {
+      letters.push({ row: ready.mentorRow, prefix: "[THỬ · Mentor]", self: ready.mentors.find((item) => item.email === adminEmail) });
+    }
+
+    const filledLetters = [];
+    for (const letter of letters) {
+      const values = letter.self
+        ? buildRecipientValues({ kind: letter.row.kind, recipient: letter.self, seasonCode: ready.auth.seasonCode })
+        : sampleFor(letter.row);
+      const filled = fillTemplate(letter.row, values);
+      if (!filled.ok) return fail(filled.message);
+      filledLetters.push({ ...letter, filled });
+    }
 
     const linked = files.files.length ? await dinhKemChoThuThu(files.files) : null;
     if (linked && !linked.ok) return fail(linked.message);
 
-    const result = await sendTemplatedEmail({
-      kind: ready.row.kind,
-      toEmail: adminEmail,
-      subject: `[THỬ] ${filled.subject}`,
-      body: filled.body,
-      ...(filled.html ? { html: filled.html } : {}),
-      ...(linked?.attachments.length ? { attachments: linked.attachments } : {})
-    });
-    if (result.skipped) return fail(`Chưa gửi được bản thử: ${result.reason ?? "cấu hình đang chặn gửi thư."}`);
-    if (!result.ok) return fail(result.reason ?? "Không gửi được bản thử.");
-    return {
-      ok: true,
-      message: withAttachmentNote(
-        `Đã gửi bản thử tới ${adminEmail} (${self ? "số liệu thật của bạn" : "dữ liệu mẫu"}). Kiểm cả hộp thư rác.`,
-        files.files.length
-      ),
-      batchId: null,
-      problems: []
-    };
+    const notes: string[] = [];
+    for (const letter of filledLetters) {
+      const result = await sendTemplatedEmail({
+        kind: letter.row.kind,
+        toEmail: adminEmail,
+        subject: `${letter.prefix} ${letter.filled.subject}`,
+        body: letter.filled.body,
+        ...(letter.filled.html ? { html: letter.filled.html } : {}),
+        ...(linked?.attachments.length ? { attachments: linked.attachments } : {})
+      });
+      if (result.skipped) return fail(`Chưa gửi được bản thử: ${result.reason ?? "cấu hình đang chặn gửi thư."}`);
+      if (!result.ok) return fail(result.reason ?? "Không gửi được bản thử.");
+      notes.push(letter.self ? "số liệu thật của bạn" : "dữ liệu mẫu");
+    }
+    const message =
+      filledLetters.length === 1
+        ? `Đã gửi bản thử tới ${adminEmail} (${notes[0]}). Kiểm cả hộp thư rác.`
+        : `Đã gửi 2 bản thử tới ${adminEmail}: thư mentee (${notes[0]}) và thư mentor (${notes[1]}). Kiểm cả hộp thư rác.`;
+    return { ok: true, message: withAttachmentNote(message, files.files.length), batchId: null, problems: [] };
   } catch (error) {
     console.error("[sendTestRecapNoticeAction]", error);
     return fail("Lỗi hệ thống. Vui lòng thử lại.");
   }
 }
 
-/** Mở lô thông báo recap, chốt số liệu từng người, gửi phần đầu. Phần còn lại đi bằng "Gửi tiếp". */
+/**
+ * Mở lô thông báo recap, chốt số liệu từng người, gửi phần đầu. Phần còn lại đi bằng "Gửi tiếp".
+ * Chọn cả mentee và mentor thì mở HAI lô (mỗi mẫu một lô, cùng nhóm lô thông báo recap), danh sách đã
+ * bỏ trùng địa chỉ giữa hai bên.
+ */
 export async function startRecapNoticeAction(
   _previousState: BulkMailActionState,
   formData: FormData
@@ -893,56 +1001,87 @@ export async function startRecapNoticeAction(
   try {
     const ready = await prepareRecapNotice(formData);
     if (!ready.ok) return fail(ready.message);
-    const { auth, row } = ready;
-    if (row.status !== "approved") return fail("Mẫu thư này chưa được duyệt. Chỉ mẫu đã duyệt mới gửi được.");
+    const { auth } = ready;
+    const used = [ready.row, ready.mentorRow].filter((row): row is RecapNoticeTemplate => Boolean(row));
+    if (used.some((row) => row.status !== "approved")) return fail("Mẫu thư này chưa được duyệt. Chỉ mẫu đã duyệt mới gửi được.");
 
-    const recipients = ready.partition.sendable;
-    const confirmation = confirmBulkSend({ typed: formData.get("confirm_count"), expected: recipients.length });
+    const plans = [
+      ...(ready.row && ready.mentees.length
+        ? [{ row: ready.row, recipients: ready.mentees, note: `Thông báo recap ${toVietnamDateInput(ready.range.from)}–${toVietnamDateInput(ready.range.to)} · ${ready.row.name}` }]
+        : []),
+      ...(ready.mentorRow && ready.mentors.length
+        ? [{ row: ready.mentorRow, recipients: ready.mentors, note: `Tổng hợp recap cho mentor ${toVietnamDateInput(ready.range.from)}–${toVietnamDateInput(ready.range.to)} · ${ready.mentorRow.name}` }]
+        : [])
+    ];
+    const total = plans.reduce((sum, plan) => sum + plan.recipients.length, 0);
+    const confirmation = confirmBulkSend({ typed: formData.get("confirm_count"), expected: total });
     if (!confirmation.ok) return fail(confirmation.message);
 
-    // Mở lô thứ hai cùng mẫu khi lô đầu còn dở là mỗi mentee nhận hai lá. Không đọc được lô thì không mở.
+    // Mở lô thứ hai cùng mẫu khi lô đầu còn dở là mỗi người nhận hai lá. Không đọc được lô thì không mở.
     const open = await listEmailBatches(auth.seasonId, 50);
     if (open.error) return fail(open.error);
-    if (open.rows.some((item) => item.audience === RECAP_NOTICE_AUDIENCE && item.status === "running" && item.templateId === row.id)) {
+    if (open.rows.some((item) => item.audience === RECAP_NOTICE_AUDIENCE && item.status === "running" && used.some((row) => row.id === item.templateId))) {
       return fail("Đang có một lô thông báo recap dùng mẫu này gửi dở. Bấm “Gửi tiếp” ở lô đó, không mở lô mới.");
     }
 
     const files = await attachmentsFromForm(formData, auth);
     if (!files.ok) return files.state;
 
-    const created = await createRecapNoticeEmailBatch({
-      seasonId: auth.seasonId,
-      kind: row.kind,
-      templateId: row.id,
-      recipients,
-      note: `Thông báo recap ${toVietnamDateInput(ready.range.from)}–${toVietnamDateInput(ready.range.to)} · ${row.name}`,
-      actorAdminUserId: auth.adminUserId
-    });
-    if (created.error || !created.batch) return fail(created.error ?? "Không mở được lô gửi.");
+    const messages: string[] = [];
+    const problems: string[] = [];
+    let firstBatchId: string | null = null;
+    let lastRun: Awaited<ReturnType<typeof runEmailBatch>> | null = null;
+    for (const plan of plans) {
+      const label = plans.length > 1 ? (plan.row === ready.mentorRow ? "Thư mentor: " : "Thư mentee: ") : "";
+      const created = await createRecapNoticeEmailBatch({
+        seasonId: auth.seasonId,
+        kind: plan.row.kind,
+        templateId: plan.row.id,
+        recipients: plan.recipients,
+        note: plan.note,
+        actorAdminUserId: auth.adminUserId
+      });
+      if (created.error || !created.batch) {
+        refresh();
+        const message = created.error ?? "Không mở được lô gửi.";
+        if (!firstBatchId) return fail(message);
+        return { ok: false, message: [...messages, `${label}${message}`].join(" "), batchId: firstBatchId, problems };
+      }
+      firstBatchId ??= created.batch.id;
 
-    const bound = await ganTepVaoLo({ batchId: created.batch.id, seasonId: auth.seasonId, actorId: auth.adminUserId, files: files.files });
-    if (bound.error) {
-      refresh();
-      return fail(bound.error);
+      const bound = await ganTepVaoLo({ batchId: created.batch.id, seasonId: auth.seasonId, actorId: auth.adminUserId, files: files.files });
+      if (bound.error) {
+        refresh();
+        return { ok: false, message: [...messages, `${label}${bound.error}`].join(" "), batchId: firstBatchId, problems };
+      }
+
+      // Lần chạy trước đã dừng vì lỗi (hạn mức, nhà cung cấp): lô sau đã chốt, chờ "Gửi tiếp".
+      if (lastRun?.error) {
+        messages.push(`${label}đã mở lô, chưa gửi — bấm “Gửi tiếp” ở lô đó.`);
+        continue;
+      }
+      const run = await runEmailBatch({
+        batch: created.batch,
+        seasonCode: auth.seasonCode,
+        subject: plan.row.subject,
+        body: plan.row.body,
+        bodyHtml: plan.row.bodyHtml,
+        startedAt
+      });
+      lastRun = run;
+      problems.push(...run.problems);
+      messages.push(`${label}${run.error ?? describeRunResult(run)}`);
     }
-
-    const run = await runEmailBatch({
-      batch: created.batch,
-      seasonCode: auth.seasonCode,
-      subject: row.subject,
-      body: row.body,
-      bodyHtml: row.bodyHtml,
-      startedAt
-    });
     refresh();
-    if (run.error) return { ok: false, message: run.error, batchId: created.batch.id, problems: run.problems };
-    return {
-      ok: true,
-      message: withAttachmentNote(describeRunResult(run), files.files.length),
-      batchId: created.batch.id,
-      problems: [...run.problems, ...ready.partition.unreachable.slice(0, 10).map((item) => `${item.fullName}: ${item.reason}`)],
-      ...runProgress(run)
-    };
+    problems.push(
+      ...[...ready.menteeUnreachable, ...ready.mentorUnreachable].slice(0, 10).map((item) => `${item.fullName}: ${item.reason}`)
+    );
+    if (plans.length === 1 && lastRun) {
+      if (lastRun.error) return { ok: false, message: lastRun.error, batchId: firstBatchId, problems: lastRun.problems };
+      return { ok: true, message: withAttachmentNote(messages[0], files.files.length), batchId: firstBatchId, problems, ...runProgress(lastRun) };
+    }
+    const failed = Boolean(lastRun?.error);
+    return { ok: !failed, message: withAttachmentNote(messages.join(" "), files.files.length), batchId: firstBatchId, problems };
   } catch (error) {
     console.error("[startRecapNoticeAction]", error);
     return fail("Lỗi hệ thống. Vui lòng thử lại.");

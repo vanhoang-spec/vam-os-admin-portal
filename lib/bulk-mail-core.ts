@@ -10,7 +10,12 @@
 import { normalizeEmailAddress } from "@/lib/email-core";
 import { TEMPLATE_SPECS, type TemplateKind } from "@/lib/email-templates-core";
 import { isRecapMonth } from "@/lib/bulk-mail-recap-core";
-import { RECAP_NOTICE_AUDIENCE, type RecapStats } from "@/lib/bulk-mail-recap-notice-core";
+import {
+  formatMentorRecapText,
+  RECAP_NOTICE_AUDIENCE,
+  type MentorRecapEntry,
+  type RecapStats
+} from "@/lib/bulk-mail-recap-notice-core";
 import { toVietnamDateInput } from "@/lib/event-datetime";
 
 /**
@@ -407,6 +412,8 @@ export type BulkRecipient = {
   ccWarning?: string;
   /** Số liệu recap của lô thông báo recap (VAM00044), chốt lúc mở lô. Nhóm khác không có. */
   recapStats?: RecapStats;
+  /** Thư tổng hợp gửi mentor (VAM00056): các mentee đang liên kết và recap của họ, chốt lúc mở lô. */
+  mentorRecap?: MentorRecapEntry[];
 };
 
 /**
@@ -449,7 +456,9 @@ export function buildRecipientValues(input: {
     // Không có số liệu thì để trống để `renderTemplate` CHẶN lá thư; không bao giờ suy ra 0.
     so_recap: input.recipient.recapStats ? String(input.recipient.recapStats.count) : "",
     tu_ngay: input.recipient.recapStats ? toVietnamDateInput(input.recipient.recapStats.from) : "",
-    den_ngay: input.recipient.recapStats ? toVietnamDateInput(input.recipient.recapStats.to) : ""
+    den_ngay: input.recipient.recapStats ? toVietnamDateInput(input.recipient.recapStats.to) : "",
+    // Chỉ dòng mentor của thư tổng hợp có bảng; người khác để trống để thư dùng nhầm ô bị chặn.
+    tong_hop_recap: input.recipient.mentorRecap?.length ? formatMentorRecapText(input.recipient.mentorRecap) : ""
   };
 
   const values: Record<string, string> = {};
@@ -522,7 +531,8 @@ export function partitionRecipients(rows: BulkRecipient[]): RecipientPartition {
       ...(row.gender ? { gender: row.gender } : {}),
       ...(ccEmails.length ? { ccEmails } : {}),
       ...(row.ccWarning ? { ccWarning: row.ccWarning } : {}),
-      ...(row.recapStats ? { recapStats: row.recapStats } : {})
+      ...(row.recapStats ? { recapStats: row.recapStats } : {}),
+      ...(row.mentorRecap ? { mentorRecap: row.mentorRecap } : {})
     });
   }
 

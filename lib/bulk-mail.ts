@@ -48,8 +48,12 @@ import {
 } from "@/lib/bulk-mail-recap-core";
 import {
   RECAP_NOTICE_AUDIENCE,
-  countRecapsInRange,
+  collectRecapsInRange,
+  groupMenteesByMentor,
+  mentorRecapTotal,
+  readMentorRecapMergeValues,
   readRecapMergeValues,
+  toMentorRecapMergeValues,
   toRecapMergeValues,
   type RecapNoticeStats,
   type RecapRange
@@ -896,7 +900,14 @@ async function listRecapMonthOptions(
 export async function listRecapNoticeRecipients(input: {
   seasonId: string;
   range: RecapRange;
-}): Promise<{ partition: RecipientPartition; stats: RecapNoticeStats | null; error: string | null }> {
+  /** VAM00056: dựng thêm danh sách mentor kèm bảng recap của các mentee đang liên kết. */
+  withMentors?: boolean;
+}): Promise<{
+  partition: RecipientPartition;
+  stats: RecapNoticeStats | null;
+  error: string | null;
+  mentors?: RecipientPartition;
+}> {
   const empty: RecipientPartition = { sendable: [], unreachable: [] };
   const client = getSupabaseServiceRoleClient();
   if (!client) return { partition: empty, stats: null, error: VI_ERROR };
@@ -909,8 +920,12 @@ export async function listRecapNoticeRecipients(input: {
     status: string;
     captured_by: string | null;
     created_at: string | null;
-  }>("mentoring_recaps", "id, mentee_person_id, meeting_date, posted_date, status, captured_by, created_at", (projection) =>
-    client.from("mentoring_recaps").select(projection).eq("season_id", input.seasonId).in("status", ["submitted", "needs_review"])
+    recap_url?: string | null;
+  }>(
+    "mentoring_recaps",
+    `id, mentee_person_id, meeting_date, posted_date, status, captured_by, created_at${input.withMentors ? ", recap_url" : ""}`,
+    (projection) =>
+      client.from("mentoring_recaps").select(projection).eq("season_id", input.seasonId).in("status", ["submitted", "needs_review"])
   );
   if (recaps.error) {
     log("listRecapNoticeRecipients:recaps", recaps.error);
@@ -927,33 +942,99 @@ export async function listRecapNoticeRecipients(input: {
   const list = await listBulkRecipients({ seasonId: input.seasonId, audience: "mentee" });
   if (list.error) return { partition: empty, stats: null, error: list.error };
 
-  const counted = countRecapsInRange(
+  const collected = collectRecapsInRange(
     recaps.data.map((row) => ({
       menteePersonId: row.mentee_person_id ? String(row.mentee_person_id) : null,
       meetingDate: row.meeting_date,
       postedDate: row.posted_date,
       status: String(row.status ?? ""),
       capturedBy: row.captured_by,
-      createdAt: row.created_at
+      createdAt: row.created_at,
+      url: row.recap_url ?? null
     })),
     input.range
   );
   const sendable = list.partition.sendable.map((row) => ({
     ...row,
-    recapStats: { ...input.range, count: counted.counts.get(row.personId) ?? 0 }
+    recapStats: { ...input.range, count: collected.byMentee.get(row.personId)?.length ?? 0 }
   }));
+
+  let mentors: RecipientPartition | undefined;
+  if (input.withMentors) {
+    const built = await mentorRecapRecipients(client, input.seasonId, input.range, collected.byMentee);
+    if (built.error || !built.partition) return { partition: empty, stats: null, error: built.error ?? VI_ERROR };
+    mentors = built.partition;
+  }
+
   return {
     partition: { sendable, unreachable: list.partition.unreachable },
     stats: {
       recaps: sendable.reduce((sum, row) => sum + row.recapStats.count, 0),
       zero: sendable.filter((row) => row.recapStats.count === 0).length,
-      fallbackInRange: counted.fallbackInRange,
-      missingPosted: counted.missingPosted,
-      noDate: counted.noDate,
-      unlinked: counted.unlinked
+      fallbackInRange: collected.fallbackInRange,
+      missingPosted: collected.missingPosted,
+      noDate: collected.noDate,
+      unlinked: collected.unlinked
     },
-    error: null
+    error: null,
+    ...(mentors ? { mentors } : {})
   };
+}
+
+/**
+ * Mentor nhận thư tổng hợp recap (VAM00056): mentor đang tham gia mùa (đúng nhóm "mentor" sẵn có) có ít
+ * nhất một cặp `active` trong mùa, kèm bảng recap của CHỈ các mentee của các cặp đó. Đọc cặp hay tên
+ * mentee hỏng là lỗi cả lượt — không gửi một bảng thiếu người.
+ */
+async function mentorRecapRecipients(
+  client: any,
+  seasonId: string,
+  range: RecapRange,
+  recapsByMentee: Map<string, Array<{ date: string; url: string | null }>>
+): Promise<{ partition: RecipientPartition | null; error: string | null }> {
+  const matches = await readAllPages<{ mentor_person_id: string | null; mentee_person_id: string | null; status: string | null }>(
+    "matches",
+    "mentor_person_id, mentee_person_id, status",
+    (projection) => client.from("matches").select(projection).eq("season_id", seasonId).eq("status", "active")
+  );
+  if (matches.error) {
+    log("listRecapNoticeRecipients:matches", matches.error);
+    return { partition: null, error: VI_ERROR };
+  }
+  const links = matches.data.map((row) => ({
+    mentorPersonId: row.mentor_person_id ? String(row.mentor_person_id) : null,
+    menteePersonId: row.mentee_person_id ? String(row.mentee_person_id) : null,
+    status: row.status ?? null
+  }));
+  const menteeIds = links.map((row) => row.menteePersonId).filter((id): id is string => Boolean(id));
+  const people = await readAllPagesIn<{ id: string; full_name: string | null }>(client, "people", "id", menteeIds, "id, full_name");
+  if (people.error) {
+    log("listRecapNoticeRecipients:mentees", people.error);
+    return { partition: null, error: VI_ERROR };
+  }
+  const grouped = groupMenteesByMentor({
+    matches: links,
+    menteeNames: new Map(people.data.map((row) => [String(row.id), String(row.full_name ?? "")])),
+    recapsByMentee
+  });
+
+  const list = await listBulkRecipients({ seasonId, audience: "mentor" });
+  if (list.error) return { partition: null, error: list.error };
+  const sendable: BulkRecipient[] = [];
+  for (const row of list.partition.sendable) {
+    const entries = grouped.get(row.personId);
+    if (!entries?.length) continue;
+    sendable.push({ ...row, role: "mentor", recapStats: { ...range, count: mentorRecapTotal(entries) }, mentorRecap: entries });
+  }
+  const listed = new Set([...list.partition.sendable, ...list.partition.unreachable].map((row) => row.personId));
+  const unreachable = [
+    ...list.partition.unreachable.filter((row) => grouped.has(row.personId)),
+    // Mentor có cặp đang hoạt động mà không còn là mentor đang tham gia mùa: nói ra, không lặng lẽ bỏ.
+    ...Array.from(grouped.keys())
+      .filter((id) => !listed.has(id))
+      .map((id) => ({ personId: id, fullName: `Mentor ${id.slice(0, 8)}`, reason: "Không còn là mentor đang tham gia mùa" }))
+  ];
+  return { partition: { sendable, unreachable }, error: null };
 }
 
 /**
@@ -1360,6 +1441,9 @@ async function readFrozenRecipients(
     }
     const recapStats = withStats ? readRecapMergeValues(row.merge_values) : null;
     if (withStats && !recapStats) return { partition: empty, error: broken };
+    // Dòng mentor của lô thông báo recap mang bảng tổng hợp (VAM00056); đọc hỏng thì không gửi bảng thiếu.
+    const mentorRecap = withStats && role === "mentor" ? readMentorRecapMergeValues(row.merge_values) : null;
+    if (withStats && role === "mentor" && !mentorRecap) return { partition: empty, error: broken };
     sendable.push({
       personId: external ? String(row.id) : String(row.relation_id),
       fullName: String(row.full_name ?? "").trim(),
@@ -1367,7 +1451,8 @@ async function readFrozenRecipients(
       role,
       relationTable: source,
       ...(ccEmails.length ? { ccEmails } : {}),
-      ...(recapStats ? { recapStats } : {})
+      ...(recapStats ? { recapStats } : {}),
+      ...(mentorRecap ? { mentorRecap } : {})
     });
   }
   const details = await attachFrozenPeopleDetails(client, sendable);
@@ -1569,7 +1654,9 @@ async function createFrozenEmailBatch(input: {
       role: row.role,
       // Lô custom ghi đúng các cột như trước; lô "chưa có recap" ghi CC của từng thư.
       ...(input.audience === RECAP_AUDIENCE ? { cc_emails: row.ccEmails ?? [] } : {}),
-      ...(input.audience === RECAP_NOTICE_AUDIENCE && row.recapStats ? { merge_values: toRecapMergeValues(row.recapStats) } : {})
+      ...(input.audience === RECAP_NOTICE_AUDIENCE && row.recapStats
+        ? { merge_values: row.mentorRecap ? toMentorRecapMergeValues(row.recapStats, row.mentorRecap) : toRecapMergeValues(row.recapStats) }
+        : {})
     }));
     const { error } = await client.from("email_batch_recipients").insert(chunk);
     if (error) {

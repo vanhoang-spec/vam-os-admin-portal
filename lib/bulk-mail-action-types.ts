@@ -47,6 +47,14 @@ export type RecapNoticePreviewState = {
   subject: string;
   /** Thân thư HTML đúng như nhà cung cấp nhận. */
   html: string;
+  /** VAM00056 — số lá gửi mentee / mentor sau bộ lọc (tổng = `sendable`). Vắng là lượt cũ, chỉ mentee. */
+  menteeSendable?: number;
+  mentorSendable?: number;
+  /** Mentor nhận thư tổng hợp: số mentee đang liên kết và tổng recap của họ. Ô chọn mang `mentor:<id>`. */
+  mentorRows?: Array<{ personId: string; fullName: string; count: number; mentees: number }>;
+  mentorUnreachable?: string[];
+  /** Người vừa là mentee vừa là mentor: chỉ nhận thư mentee. */
+  crossDuplicates?: string[];
 };
 
 export const initialRecapNoticePreviewState: RecapNoticePreviewState = {

@@ -65,7 +65,7 @@ export default async function RecapNoticePage(props: {
     <>
       <PageHeader
         title={TITLE}
-        description={`Gửi cho mọi mentee đang tham gia mùa ${mailSeason.code}, gồm cả người chưa có recap. Mỗi thư mang số recap riêng của người nhận.`}
+        description={`Gửi cho mentee đang tham gia mùa ${mailSeason.code} (mỗi thư mang số recap riêng), cho mentor (thư tổng hợp recap của các mentee mình hướng dẫn), hoặc cả hai; lọc được theo tình trạng recap.`}
       />
       <p className="mb-4 text-sm">
         <Link
