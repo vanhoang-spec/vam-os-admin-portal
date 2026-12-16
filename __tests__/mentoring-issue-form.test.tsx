@@ -114,6 +114,30 @@ describe("chữ và danh sách vấn đề", () => {
   });
 });
 
+describe("điện thoại", () => {
+  // jsdom không nạp Tailwind nên không đo được px thật; khoá ở mức lớp CSS, đúng chỗ lỗi sinh ra.
+  it("ô nhập chữ từ 16 px trên điện thoại (iPhone không tự phóng to), 14 px chỉ từ màn hình sm", () => {
+    render(<MentoringIssueForm vai="mentor" />);
+    fireEvent.click(screen.getByLabelText(/^7\. Nội dung khác/));
+    const oNhap = Array.from(document.querySelectorAll<HTMLElement>("input[type=text], input:not([type]), textarea")).filter((el) => el.id !== "mi-website");
+    // 2 ô tên + Nội dung khác (đã bung) + Đề xuất.
+    expect(oNhap.length).toBe(4);
+    for (const el of oNhap) {
+      const lop = el.className.split(/\s+/);
+      expect(lop, el.id).toContain("text-base");
+      expect(lop, el.id).not.toContain("text-sm");
+      expect(lop, el.id).toContain("sm:text-sm");
+    }
+  });
+
+  it("ô tick không bị nhãn dài ép co lại (flex mặc định cho co), cả 7 mục", () => {
+    render(<MentoringIssueForm vai="mentee" />);
+    const oTick = Array.from(document.querySelectorAll<HTMLInputElement>("input[type=checkbox]"));
+    expect(oTick.length).toBe(MENTORING_ISSUE_OPTIONS.length);
+    for (const el of oTick) expect(el.className.split(/\s+/), el.value).toContain("shrink-0");
+  });
+});
+
 describe("gửi", () => {
   it("thiếu tên và vấn đề → hiện lỗi, KHÔNG gọi máy chủ", async () => {
     render(<MentoringIssueForm vai="mentor" />);
