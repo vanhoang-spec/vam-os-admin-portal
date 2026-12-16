@@ -59,6 +59,12 @@ export type PlaceholderSpec = {
    * đoán sai. Đừng đặt cờ này cho tên người nhận — thư "Chào ," vẫn phải bị chặn.
    */
   emptyAllowed?: boolean;
+  /**
+   * Ô điền ra một KHỐI nhiều dòng do máy chủ dựng (VAM00056: bảng recap của từng mentee gửi mentor).
+   * Ở thân HTML, giá trị vẫn được escape như mọi ô, rồi mới đổi xuống dòng thành `<br />` và địa chỉ
+   * http(s) thành link — nên một cái tên lạ vẫn tới hộp thư dưới dạng chữ, không thành thẻ.
+   */
+  multiline?: boolean;
   /** Giá trị mẫu, để xem trước thư trước khi có người nhận thật. */
   sample: string;
   /** Câu giải thích hiện dưới nút chèn ô. */
@@ -146,6 +152,14 @@ export const TEMPLATE_SPECS: Record<TemplateKind, TemplateSpec> = {
         required: false,
         sample: "30/11/2026",
         hint: "CHỈ dùng cho mail thông báo recap: ngày kết thúc của khoảng tính recap."
+      },
+      {
+        key: "tong_hop_recap",
+        label: "Tổng hợp recap các mentee (cho mentor)",
+        required: false,
+        multiline: true,
+        sample: "Nguyễn Văn B – 2 Recap\nNgày 05/12/2026: https://www.facebook.com/vidu/posts/1\nNgày 10/12/2026: https://www.facebook.com/vidu/posts/2\n\nTrần Thị C – 0 Recap",
+        hint: "CHỈ dùng cho thư tổng hợp recap gửi Mentor (trang Gửi email thông báo recap): mỗi mentee đang được mentor hướng dẫn, số recap trong khoảng ngày, ngày đăng và link từng bài."
       }
     ]
   }
@@ -361,6 +375,17 @@ function escapeHtmlValue(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+/**
+ * Khối nhiều dòng ĐÃ escape → HTML: địa chỉ http(s) thành link, xuống dòng thành `<br />`. Chạy SAU escape,
+ * nên trong chuỗi không còn `<`, `>` hay nháy thật nào để một link thoát khỏi thuộc tính href.
+ */
+function escapedBlockToHtml(escaped: string): string {
+  return escaped
+    .replace(/\r\n/g, "\n")
+    .replace(/(https?:\/\/[^\s<]+)/g, (url) => `<a href="${url}" style="color:#16834c">${url}</a>`)
+    .replace(/\n/g, "<br />");
+}
+
 export type RenderHtmlResult =
   | { ok: true; html: string }
   | { ok: false; missing: string[]; message: string };
@@ -391,6 +416,9 @@ export function renderTemplateHtml(input: {
       .filter((placeholder) => placeholder.emptyAllowed && !valueOf(placeholder.key))
       .map((placeholder) => placeholder.key)
   );
+  const blockKeys = new Set(
+    (TEMPLATE_SPECS[input.kind]?.placeholders ?? []).filter((placeholder) => placeholder.multiline).map((placeholder) => placeholder.key)
+  );
 
   const html = removeBlankPlaceholders(String(input.html ?? ""), blankKeys)
     .replace(PLACEHOLDER_PATTERN, (_match, key: string) => {
@@ -399,7 +427,7 @@ export function renderTemplateHtml(input: {
         if (!missing.includes(key)) missing.push(key);
         return "";
       }
-      return escapeHtmlValue(filled);
+      return blockKeys.has(key) ? escapedBlockToHtml(escapeHtmlValue(filled)) : escapeHtmlValue(filled);
     })
     .trim();
 

@@ -67,6 +67,26 @@ describe("RecapNoticePanel", () => {
     fireEvent.change(screen.getByLabelText("Từ ngày"), { target: { value: "02112026" } });
     expect(screen.queryByTestId("recap-notice-send-form")).toBeNull();
   });
+  it("VAM00056: Cả hai + Đã có recap: form gửi mang đối tượng, bộ lọc, mẫu mentor; đổi mẫu mentor thì phải xem trước lại", async () => {
+    shown.preview = {
+      ...ok("t1|01/11/2026|30/11/2026|both|has|t1"),
+      menteeSendable: 1, mentorSendable: 1, crossDuplicates: ["Bình"],
+      mentorRows: [{ personId: "m1", fullName: "Cô Lan", count: 3, mentees: 2 }]
+    };
+    render(<RecapNoticePanel seasonId="s1" templates={templates} runningBatches={[]} />);
+    expect(screen.queryByLabelText("Mẫu thư cho mentor")).toBeNull();
+    type();
+    fireEvent.change(screen.getByLabelText("Gửi cho"), { target: { value: "both" } });
+    fireEvent.change(screen.getByLabelText("Tình trạng Recap"), { target: { value: "has" } });
+    await waitFor(() => expect(screen.getByTestId("recap-notice-send-form")).toBeTruthy());
+    const data = new FormData(screen.getByTestId("recap-notice-send-form") as HTMLFormElement);
+    expect([data.get("target"), data.get("recap_filter"), data.get("template_id"), data.get("mentor_template_id")]).toEqual(["both", "has", "t1", "t1"]);
+    expect(screen.getByTestId("recap-notice-counts").textContent).toContain("1 thư tổng hợp");
+    expect(screen.getByTestId("recap-notice-duplicates").textContent).toContain("Bình");
+    expect(screen.getByRole("option", { name: /Mentor · Cô Lan/ }).getAttribute("value")).toBe("mentor:m1");
+    fireEvent.change(screen.getByLabelText("Mẫu thư cho mentor"), { target: { value: "t2" } });
+    expect(screen.queryByTestId("recap-notice-send-form")).toBeNull();
+  });
   it("mẫu chưa duyệt: xem trước được nhưng không có form gửi", () => {
     shown.preview = ok("t2|01/11/2026|30/11/2026");
     render(<RecapNoticePanel seasonId="s1" templates={templates} runningBatches={[]} />);
