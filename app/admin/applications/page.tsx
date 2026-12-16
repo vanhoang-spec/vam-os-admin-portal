@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { intakeChannelLabel } from "@/lib/supplementary-intake-core";
 import { FilterableTable } from "@/components/filterable-table";
 import { ErrorBox, PageHeader } from "@/components/ui";
 import { getCurrentAdminUser } from "@/lib/admin-auth";
@@ -107,7 +108,10 @@ export default async function AdminApplicationsPage() {
       role_applied_display: displayText(app.role_applied),
       status_display: statusLabel(status),
       submitted_at_display: formatDate(app.submitted_at),
-      source_display: displayText(source ?? "legacy"),
+      // VAM00054: hồ sơ nộp qua link bổ sung mang nhãn trong raw_payload.
+      source_display: [displayText(source ?? "legacy"), intakeChannelLabel((app as Record<string, unknown>).raw_payload)]
+        .filter(Boolean)
+        .join(" · "),
       consent_data_storage_display: consentDataStorage === true ? "Có" : consentDataStorage === false ? "Không" : "—"
     } as Row;
   });

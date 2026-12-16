@@ -1,7 +1,7 @@
 "use client";
 
 import { useFormState } from "react-dom";
-import { submitMenteeApplicationAction } from "@/app/actions/apply";
+import { submitMenteeApplicationAction, submitSupplementaryMenteeApplicationAction } from "@/app/actions/apply";
 import { APPLY_TOKEN_FIELD, MENTEE_APPLY_SUCCESS_PATH, initialApplyActionState, type ApplyActionState } from "@/lib/apply-types";
 import { AutosaveContext,
   FormCustomizationContext, AutosaveRegistryContext } from "../_components/form-primitives";
@@ -53,7 +53,8 @@ export function ApplyMenteeForm({
   texts = DEFAULT_APPLICATION_FORM_TEXTS,
   customQuestions = [],
   wording = {},
-  optionOverrides = {}
+  optionOverrides = {},
+  supplementary = false
 }: {
   applyToken?: string | null;
   /** Chữ admin sửa được — xem lib/application-form-text-core.ts. */
@@ -63,12 +64,14 @@ export function ApplyMenteeForm({
   wording?: BuiltinWording;
   /** Lựa chọn trả lời admin đã sửa (VAM00055). Rỗng = như mã nguồn. */
   optionOverrides?: BuiltinOptionOverrides;
+  /** VAM00054: form mở qua link bổ sung — nộp vào action bổ sung. */
+  supplementary?: boolean;
 }) {
   // The action no longer redirects. It returns a state carrying
   // `applicationId` on a confirmed create, which is the only signal that
   // clears the local draft — see use-apply-autosave.ts.
   const [state, formAction] = useFormState<ApplyActionState, FormData>(
-    submitMenteeApplicationAction,
+    supplementary ? submitSupplementaryMenteeApplicationAction : submitMenteeApplicationAction,
     initialApplyActionState
   );
 
