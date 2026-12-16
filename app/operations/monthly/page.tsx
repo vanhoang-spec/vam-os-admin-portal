@@ -13,6 +13,7 @@ import { sumBy } from "@/lib/report-totals-core";
 import type { Event, EventParticipation, MentoringRecap, Season } from "@/lib/types";
 import { displayText, formatDate } from "@/lib/utils";
 import { SEASON_CONFIG } from "@/lib/season-config";
+import { RecapSyncCards } from "./recap-sync-cards";
 
 const SEASON_CODE = SEASON_CONFIG.CURRENT_OPERATING_SEASON_CODE;
 
@@ -126,6 +127,10 @@ export default async function MonthlyOperationsPage(props: { searchParams?: Prom
     (event) => event.starts_at
   );
 
+  // Gọi thẳng thay vì <RecapSyncCards />: trang này cũng được dựng bằng renderer đồng bộ trong test,
+  // và một lỗi đọc hai thẻ phụ không được làm sập báo cáo tháng.
+  const recapSyncCards = allowEdit ? await RecapSyncCards().catch(() => null) : null;
+
   return (
     <>
       <PageHeader title="Báo cáo hoạt động tháng" description="Tổng quan hoạt động tháng (chỉ xem). KPI chính thức theo tháng đã chốt." />
@@ -181,6 +186,8 @@ export default async function MonthlyOperationsPage(props: { searchParams?: Prom
           <KpiCard label="Trạng thái" value={isClosed ? "Đã chốt" : "Đang mở"} />
         </div>
       </section>
+
+      {recapSyncCards}
 
       <section className="mb-6">
         <h2 className="mb-3 text-lg font-semibold text-vam-ink">Sự kiện trong tháng</h2>
