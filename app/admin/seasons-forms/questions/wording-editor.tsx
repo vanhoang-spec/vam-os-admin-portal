@@ -4,6 +4,8 @@ import { useFormState } from "react-dom";
 import { saveBuiltinWordingAction } from "@/app/actions/application-form-questions";
 import { InlineActionMessage, LoadingButton } from "@/components/action-feedback";
 import type { BuiltinField } from "@/lib/application-form-catalog";
+import type { OptionEditPolicy, OptionEditorRow } from "@/lib/application-form-option-edits-core";
+import { OptionsEditor } from "./options-editor";
 import {
   QUESTION_DESCRIPTION_MAX,
   QUESTION_LABEL_MAX,
@@ -15,15 +17,25 @@ import {
 const FIELD_CLASS =
   "mt-1 w-full rounded-md border border-vam-line bg-white px-3 py-2 text-sm leading-6 text-vam-ink outline-none focus:border-vam-green focus:ring-2 focus:ring-vam-mint";
 
-/** Một câu có sẵn: câu khoá chỉ hiện, câu còn lại sửa được câu chữ. */
+/** Lựa chọn trả lời của câu (VAM00055); thiếu = câu không có / không sửa được lựa chọn. */
+export type WordingEditorOptions = {
+  policy: OptionEditPolicy;
+  rows: OptionEditorRow[];
+  customized: boolean;
+  unavailable: boolean;
+};
+
+/** Một câu có sẵn: câu khoá chỉ hiện, câu còn lại sửa được câu chữ (và lựa chọn, nếu có). */
 export function WordingEditor({
   role,
   field,
-  current
+  current,
+  options
 }: {
   role: FormQuestionRole;
   field: BuiltinField;
   current?: BuiltinWording[string];
+  options?: WordingEditorOptions;
 }) {
   const [state, action] = useFormState(saveBuiltinWordingAction, initialFormQuestionActionState);
   const label = current?.label ?? field.label;
@@ -40,6 +52,7 @@ export function WordingEditor({
       <summary className="cursor-pointer text-sm text-vam-ink">
         {label}
         {current ? <span className="ml-2 text-xs text-amber-700">đã sửa chữ</span> : null}
+        {options?.customized ? <span className="ml-2 text-xs text-amber-700">đã sửa lựa chọn</span> : null}
       </summary>
       <form action={action} key={`${label}|${description}`} className="mt-3 grid gap-2">
         <input type="hidden" name="role" value={role} />
@@ -67,6 +80,18 @@ export function WordingEditor({
           ) : null}
         </div>
       </form>
+      {options ? (
+        <OptionsEditor
+          // Lưu xong trang tải lại dữ liệu: dựng lại trình sửa để lựa chọn mới mang đúng mã server đã gán.
+          key={JSON.stringify(options.rows)}
+          role={role}
+          fieldKey={field.key}
+          policy={options.policy}
+          rows={options.rows}
+          customized={options.customized}
+          unavailable={options.unavailable}
+        />
+      ) : null}
     </details>
   );
 }

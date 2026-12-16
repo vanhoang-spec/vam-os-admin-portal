@@ -11,9 +11,11 @@ import {
   archiveFormQuestion,
   createFormQuestion,
   moveFormQuestion,
+  saveBuiltinOptions,
   saveBuiltinWording,
   updateFormQuestion
 } from "@/lib/application-form-questions";
+import { validateOptionEdit } from "@/lib/application-form-option-edits-core";
 
 /**
  * Quyền nằm ở lib/application-form-questions.ts (`gate`), chạy lại cho MỌI lệnh
@@ -102,6 +104,26 @@ export async function saveBuiltinWordingAction(
     return result;
   } catch (error) {
     console.error("[application-form-questions] saveBuiltinWordingAction", error);
+    return { ok: false, message: "Lỗi hệ thống. Thử lưu lại." };
+  }
+}
+
+export async function saveBuiltinOptionsAction(
+  _previous: FormQuestionActionState,
+  formData: FormData
+): Promise<FormQuestionActionState> {
+  try {
+    const reset = formData.get("intent") === "reset";
+    const role = formData.get("role");
+    const fieldKey = formData.get("field_key");
+    // Về mặc định: gửi danh sách rỗng qua cùng một phép kiểm (câu khoá vẫn bị chặn), rồi xoá dòng.
+    const checked = validateOptionEdit({ role, fieldKey, options: reset ? "[]" : formData.get("options_json") });
+    if (!checked.ok) return { ok: false, message: checked.message };
+    const result = await saveBuiltinOptions({ role: checked.role, fieldKey: checked.fieldKey, options: reset ? null : checked.options });
+    if (result.ok) refresh();
+    return result;
+  } catch (error) {
+    console.error("[application-form-questions] saveBuiltinOptionsAction", error);
     return { ok: false, message: "Lỗi hệ thống. Thử lưu lại." };
   }
 }

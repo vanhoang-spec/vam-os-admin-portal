@@ -5,7 +5,8 @@ import { FORM_QUESTION_ROLES } from "@/lib/application-form-questions-core";
 import { readFormQuestionsForAdmin } from "@/lib/application-form-questions";
 import { BUILTIN_FIELDS } from "@/lib/application-form-catalog";
 import { QuestionEditor } from "./question-editor";
-import { WordingEditor } from "./wording-editor";
+import { editorRows, optionEditPolicy } from "@/lib/application-form-option-edits-core";
+import { WordingEditor, type WordingEditorOptions } from "./wording-editor";
 
 export const dynamic = "force-dynamic";
 
@@ -36,9 +37,10 @@ export default async function ApplicationFormQuestionsPage() {
         description={`Toàn bộ form mentor / mentee của đợt ${result.intakeBatchCode} theo đúng thứ tự hiện. Thay đổi chỉ áp cho đơn nộp từ lúc lưu; câu trả lời đã nộp giữ nguyên.`}
       />
       <p className="mb-4 text-sm text-slate-600">
-        🔒 là câu khoá (họ tên, email, SĐT, trường, cam kết…). Câu còn lại sửa được câu chữ và mô tả; loại câu và lựa chọn
-        trả lời giữ nguyên vì hệ thống chấm điểm, ghép cặp và xuất file dùng chúng — khi xem đơn và xuất file vẫn hiện tên
-        câu cũ, nên đừng đổi sang ý khác. Câu hỏi thêm mới chèn được vào giữa form. Chữ quanh form sửa ở{" "}
+        🔒 là câu khoá (họ tên, email, SĐT, trường, cam kết…). Câu còn lại sửa được câu chữ và mô tả; câu có lựa chọn
+        còn sửa được lựa chọn trả lời (sửa chữ, đổi thứ tự, ẩn, thêm mới). Mã lựa chọn có sẵn giữ nguyên vì hệ thống chấm
+        điểm, ghép cặp và xuất file dùng chúng — khi xem đơn và xuất file vẫn hiện tên câu / tên lựa chọn gốc, nên đừng
+        đổi sang ý khác. Câu hỏi thêm mới chèn được vào giữa form. Chữ quanh form sửa ở{" "}
         <Link href="/admin/seasons-forms/form-texts" className="text-vam-green underline">
           Chữ trên form
         </Link>
@@ -52,6 +54,17 @@ export default async function ApplicationFormQuestionsPage() {
             const anchor = fields.some((f) => f.anchor && f.key === q.anchorField) ? q.anchorField : null;
             return anchor === key;
           });
+        const optionsFor = (key: string): WordingEditorOptions | undefined => {
+          const policy = optionEditPolicy(role, key);
+          if (!policy) return undefined;
+          const stored = result.storedOptions?.[role][key];
+          return {
+            policy,
+            rows: editorRows(role, key, stored),
+            customized: stored !== undefined,
+            unavailable: result.storedOptions === null
+          };
+        };
         const editors = (list: typeof questions) =>
           list.map((question, index) => (
             <div key={`${question.id}-${question.anchorField}`} className="border-l-4 border-vam-green pl-2">
@@ -67,7 +80,12 @@ export default async function ApplicationFormQuestionsPage() {
                   {field.section !== fields[index - 1]?.section ? (
                     <h3 className="mt-3 text-sm font-semibold text-vam-ink">{field.section}</h3>
                   ) : null}
-                  <WordingEditor role={role} field={field} current={result.wording[role][field.key]} />
+                  <WordingEditor
+                    role={role}
+                    field={field}
+                    current={result.wording[role][field.key]}
+                    options={optionsFor(field.key)}
+                  />
                   {editors(anchored(field.key))}
                 </Fragment>
               ))}

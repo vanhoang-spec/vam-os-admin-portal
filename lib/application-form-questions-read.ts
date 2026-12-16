@@ -8,6 +8,7 @@ import {
   type FormQuestionRole
 } from "@/lib/application-form-questions-core";
 import { findBuiltinField } from "@/lib/application-form-catalog";
+import { buildOptionOverrides, type BuiltinOptionOverrides } from "@/lib/application-form-option-edits-core";
 import { readApplicationFormTextOverrides } from "@/lib/application-form-texts";
 import { getSupabaseServiceRoleClient } from "@/lib/supabase-server";
 
@@ -74,6 +75,39 @@ export async function readWordingRows(client: Client, intakeBatchId: string, rol
     };
   }
   return { ok: true as const, wording };
+}
+
+/** VAM00055: dòng lựa chọn đã sửa (thô) của một form. */
+export async function readOptionRows(client: Client, intakeBatchId: string, role: FormQuestionRole) {
+  const { data, error } = await client
+    .from("application_form_field_options")
+    .select("field_key, options")
+    .eq("intake_batch_id", intakeBatchId)
+    .eq("role", role);
+  if (error) return { ok: false as const, error };
+  return { ok: true as const, rows: (data ?? []) as Array<{ field_key?: unknown; options?: unknown }> };
+}
+
+/**
+ * Lựa chọn đã sửa cho form công khai. Đọc hỏng (bảng chưa có vì migration
+ * 20261216150000 chưa áp…) thì là lựa chọn mặc định — form vẫn mở y như cũ.
+ */
+export async function getBuiltinOptionOverrides(role: FormQuestionRole): Promise<BuiltinOptionOverrides> {
+  try {
+    const client = getSupabaseServiceRoleClient();
+    if (!client) return {};
+    const lookup = await readApplicationFormTextOverrides(client);
+    if (!lookup.ok) return {};
+    const result = await readOptionRows(client, lookup.intakeBatchId, role);
+    if (!result.ok) {
+      log("getBuiltinOptionOverrides", result.error);
+      return {};
+    }
+    return buildOptionOverrides(role, result.rows);
+  } catch (error) {
+    log("getBuiltinOptionOverrides", error);
+    return {};
+  }
 }
 
 /** Chữ đã sửa cho form công khai. Đọc hỏng thì là chữ mặc định. */
