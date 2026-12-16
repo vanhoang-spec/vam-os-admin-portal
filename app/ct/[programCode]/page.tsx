@@ -4,6 +4,7 @@ import { getCurrentSupabaseAuthUser, hasAnyAdminUserRow } from "@/lib/admin-auth
 import { resolveParticipantIdentity } from "@/lib/participant-auth";
 import { getParticipantProgram, participantRoleLabel } from "@/lib/participant-home";
 import { formatTimeRange } from "@/lib/utils";
+import { getActiveMentorPreview } from "@/lib/mentor-preview";
 
 export const dynamic = "force-dynamic";
 
@@ -19,10 +20,13 @@ export const dynamic = "force-dynamic";
  * này" — hai câu trả lời giống nhau, vì phân biệt chúng là nói cho người ta
  * biết chương trình nào có tồn tại.
  */
-export default async function ParticipantProgramPage(props: {
-  params: Promise<{ programCode: string }>;
-}) {
-  const params = await props.params;
+/**
+ * Người mà trang này hiển thị dữ liệu của. Admin đang "Xem như Mentor"
+ * (VAM00058) → mentor đã chọn; còn lại → chính người đăng nhập.
+ */
+async function resolveViewerPersonId(): Promise<string | Error> {
+  const preview = await getActiveMentorPreview();
+  if (preview) return preview.personId;
 
   const authUser = await getCurrentSupabaseAuthUser();
   if (!authUser?.id) redirect("/login");
@@ -32,7 +36,7 @@ export default async function ParticipantProgramPage(props: {
   try {
     wasStaff = await hasAnyAdminUserRow(authUser);
   } catch {
-    return <ErrorNotice />;
+    return new Error("staff");
   }
   if (wasStaff) notFound();
 
@@ -40,11 +44,21 @@ export default async function ParticipantProgramPage(props: {
     authUserId: authUser.id,
     authEmail: authUser.email ?? null
   });
-  if (identity.error) return <ErrorNotice />;
+  if (identity.error) return new Error("identity");
   if (!identity.personId) notFound();
+  return identity.personId;
+}
+
+export default async function ParticipantProgramPage(props: {
+  params: Promise<{ programCode: string }>;
+}) {
+  const params = await props.params;
+
+  const personId = await resolveViewerPersonId();
+  if (personId instanceof Error) return <ErrorNotice />;
 
   const { view, error } = await getParticipantProgram({
-    personId: identity.personId,
+    personId,
     programCode: params.programCode
   });
 

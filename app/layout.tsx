@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import "./globals.css";
 import { AppShell } from "@/components/app-shell";
 import { getCurrentAdminUser } from "@/lib/admin-auth";
 import { PreviewEnvironmentBanner } from "@/components/preview-environment-banner";
 import { ParticipantShell } from "@/components/participant-shell";
-import { getParticipantDisplayName } from "@/lib/participant-person";
+import { getParticipantDisplayName, getPersonDisplayName } from "@/lib/participant-person";
+import { MentorPreviewBanner } from "@/components/mentor-preview-banner";
+import { MENTOR_PREVIEW_COOKIE } from "@/lib/mentor-preview-core";
+import { getActiveMentorPreview } from "@/lib/mentor-preview";
 
 export const metadata: Metadata = {
   title: "VAM OS",
@@ -59,11 +62,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // chức. Khung không cấp quyền, nhưng nó quyết định thanh điều hướng nào hiện
   // ra, và đó đã là một chỉ dẫn sai.
   if (requestHeaders.get("x-vam-participant-route") === "1") {
-    const displayName = await getParticipantDisplayName();
+    // Admin đang "Xem như Mentor": khung hiện tên mentor đang được xem, kèm thanh báo.
+    const preview = await getActiveMentorPreview();
+    const displayName = preview ? await getPersonDisplayName(preview.personId) : await getParticipantDisplayName();
+    const hasPreviewCookie = (await cookies()).has(MENTOR_PREVIEW_COOKIE);
     return (
       <html lang="vi">
         <body>
-          <ParticipantShell displayName={displayName}>{children}</ParticipantShell>
+          {hasPreviewCookie ? <MentorPreviewBanner mentorName={preview ? displayName : null} /> : null}
+          <ParticipantShell displayName={displayName} hideLogout={hasPreviewCookie}>{children}</ParticipantShell>
         </body>
       </html>
     );
@@ -86,6 +93,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="vi">
       <body>
         <PreviewEnvironmentBanner />
+        {(await cookies()).has(MENTOR_PREVIEW_COOKIE) ? <MentorPreviewBanner mentorName={null} /> : null}
         <AppShell adminUser={adminUser}>{children}</AppShell>
       </body>
     </html>
