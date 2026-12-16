@@ -12,6 +12,7 @@ import { MentorProfileIntro } from "../_components/mentor-profile-intro";
 import { MentorSupportContacts } from "../_components/mentor-support-contacts";
 import { CustomQuestionsSection } from "../_components/custom-questions-section";
 import type { BuiltinWording, FormQuestion } from "@/lib/application-form-questions-core";
+import type { BuiltinOptionOverrides } from "@/lib/application-form-option-edits-core";
 import { DEFAULT_APPLICATION_FORM_TEXTS, type ApplicationFormTexts } from "@/lib/application-form-text-core";
 import { MENTOR_MEETING_FORMAT_OPTIONS, MENTOR_PROGRAM_OPTIONS, MENTOR_UNIVERSITY_OPTIONS, MENTOR_FUNCTION_OPTIONS, MENTOR_INDUSTRY_OPTIONS } from "@/lib/mentor-intake-content";
 import {
@@ -56,7 +57,8 @@ export function ApplyMentorForm({
   applyToken,
   texts = DEFAULT_APPLICATION_FORM_TEXTS,
   customQuestions = [],
-  wording = {}
+  wording = {},
+  optionOverrides = {}
 }: {
   applyToken?: string | null;
   /** Chữ admin sửa được — xem lib/application-form-text-core.ts. */
@@ -64,6 +66,8 @@ export function ApplyMentorForm({
   /** Câu hỏi bổ sung (VAM00047). */
   customQuestions?: readonly FormQuestion[];
   wording?: BuiltinWording;
+  /** Lựa chọn trả lời admin đã sửa (VAM00055). Rỗng = như mã nguồn. */
+  optionOverrides?: BuiltinOptionOverrides;
 }) {
   // The action no longer redirects. It returns a state carrying
   // `applicationId` on a confirmed create, which is the only signal that
@@ -92,6 +96,7 @@ export function ApplyMentorForm({
       texts={texts}
       customQuestions={customQuestions}
       wording={wording}
+      optionOverrides={optionOverrides}
     />
   );
 }
@@ -116,7 +121,8 @@ function MentorFormBody({
   applyToken,
   texts,
   customQuestions,
-  wording
+  wording,
+  optionOverrides
 }: {
   autosave: ReturnType<typeof useApplyAutosave>;
   state: ApplyActionState;
@@ -125,6 +131,7 @@ function MentorFormBody({
   texts: ApplicationFormTexts;
   customQuestions: readonly FormQuestion[];
   wording: BuiltinWording;
+  optionOverrides: BuiltinOptionOverrides;
 }) {
   const draft = autosave.draftData;
   const seededNumber = (name: string) => {
@@ -141,7 +148,7 @@ function MentorFormBody({
     workYears !== null && managementYears !== null && (workYears < 8 || managementYears < 3);
 
   return (
-    <FormCustomizationContext.Provider value={{ wording, questions: customQuestions ?? [] }}>
+    <FormCustomizationContext.Provider value={{ wording, questions: customQuestions ?? [], options: optionOverrides }}>
     <AutosaveContext.Provider value={autosave.draftData}>
       <AutosaveRegistryContext.Provider value={autosave.registry}>
         <ApplicationForm

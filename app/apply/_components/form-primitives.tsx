@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, createContext, useContext } from "react";
 import { cn } from "@/lib/utils";
 import { customQuestionFieldName, type BuiltinWording, type FormQuestion } from "@/lib/application-form-questions-core";
+import type { BuiltinOptionOverrides } from "@/lib/application-form-option-edits-core";
 import { ApplySubmitButton } from "./submit-button";
 import { MissingFieldsSummary, useMissingFields } from "./missing-fields";
 import { RETURNING_MENTOR_GUIDANCE, type ApplyActionState } from "@/lib/apply-types";
@@ -14,23 +15,38 @@ import {
   type AutosaveValue
 } from "@/lib/autosave";
 
-/** Chữ đã sửa + câu hỏi chèn giữa form (VAM00051). Rỗng = form như mã nguồn. */
+/**
+ * Chữ đã sửa + câu hỏi chèn giữa form (VAM00051) + lựa chọn trả lời đã sửa (VAM00055).
+ * Rỗng = form như mã nguồn.
+ */
 export const FormCustomizationContext = createContext<{
   wording: BuiltinWording;
   questions: readonly FormQuestion[];
+  options?: BuiltinOptionOverrides;
 }>({ wording: {}, questions: [] });
 
 /**
  * Bọc một ô nhập: thay chữ theo mã trường, rồi hiện các câu hỏi bổ sung neo sau nó.
- * Chỉ chữ đổi — `name` và `options` đi nguyên, nên dữ liệu nộp lên không đổi hình.
+ * `name` đi nguyên. Lựa chọn chỉ thay khi admin đã sửa (VAM00055) — danh sách đó đã qua
+ * kiểm ở server và giữ MÃ của lựa chọn có sẵn, nên dữ liệu nộp lên vẫn cùng hình.
+ * Ô khoá (LockedChoiceField) không bao giờ nhận danh sách thay.
  */
-function customizable<P extends { name: string; label: string; helpText?: string }>(Base: (props: P) => React.ReactNode) {
+function customizable<P extends { name: string; label: string; helpText?: string }>(
+  Base: (props: P) => React.ReactNode,
+  optionsEditable = false
+) {
   return function CustomizableField(props: P) {
-    const { wording, questions } = useContext(FormCustomizationContext);
+    const { wording, questions, options } = useContext(FormCustomizationContext);
     const changed = wording[props.name];
+    const replacedOptions = optionsEditable ? options?.[props.name] : undefined;
     return (
       <>
-        <Base {...props} label={changed?.label ?? props.label} helpText={changed?.description ?? props.helpText} />
+        <Base
+          {...props}
+          label={changed?.label ?? props.label}
+          helpText={changed?.description ?? props.helpText}
+          {...(replacedOptions ? { options: replacedOptions } : {})}
+        />
         {questions
           .filter((question) => question.anchorField === props.name)
           .map((question) => (
@@ -44,9 +60,9 @@ function customizable<P extends { name: string; label: string; helpText?: string
 export const TextField = customizable(BaseTextField);
 export const PhoneField = customizable(BasePhoneField);
 export const TextAreaField = customizable(BaseTextAreaField);
-export const SelectField = customizable(BaseSelectField);
-export const CheckboxGroupField = customizable(BaseCheckboxGroupField);
-export const RadioGroupField = customizable(BaseRadioGroupField);
+export const SelectField = customizable(BaseSelectField, true);
+export const CheckboxGroupField = customizable(BaseCheckboxGroupField, true);
+export const RadioGroupField = customizable(BaseRadioGroupField, true);
 export const LockedChoiceField = customizable(BaseLockedChoiceField);
 
 export function CustomQuestionField({ question }: { question: FormQuestion }) {

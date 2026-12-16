@@ -11,7 +11,8 @@ import {
   type QuestionDraft
 } from "@/lib/application-form-questions-core";
 import { readApplicationFormTextOverrides } from "@/lib/application-form-texts";
-import { readActiveRows, readWordingRows, rowToQuestion } from "@/lib/application-form-questions-read";
+import { readActiveRows, readOptionRows, readWordingRows, rowToQuestion } from "@/lib/application-form-questions-read";
+import type { StoredOption } from "@/lib/application-form-option-edits-core";
 import { writeAdminAudit } from "@/lib/events";
 import { getAdminScopeContext, getScopeLevelForSeason } from "@/lib/program-scope";
 import { getSupabaseServiceRoleClient } from "@/lib/supabase-server";
@@ -75,6 +76,8 @@ export async function readFormQuestionsForAdmin(): Promise<
       ok: true;
       questions: FormQuestion[];
       wording: Record<FormQuestionRole, BuiltinWording>;
+      /** VAM00055: lựa chọn đã lưu (thô) theo mã trường; null = bảng chưa có (migration chưa áp). */
+      storedOptions: Record<FormQuestionRole, Record<string, unknown>> | null;
       intakeBatchCode: string;
     } | { ok: false; message: string }
 > {
@@ -93,10 +96,20 @@ export async function readFormQuestionsForAdmin(): Promise<
   if (!mentor.ok || !mentee.ok) {
     return { ok: false, message: "Chưa đọc được bảng chữ câu hỏi. Có thể migration 20261208150000 chưa được chạy." };
   }
+  const mentorOptions = await readOptionRows(g.client, g.intakeBatchId, "mentor");
+  const menteeOptions = await readOptionRows(g.client, g.intakeBatchId, "mentee");
+  const byKey = (rows: Array<{ field_key?: unknown; options?: unknown }>) =>
+    Object.fromEntries(rows.map((row) => [String(row.field_key ?? ""), row.options]));
+  if (!mentorOptions.ok) log("readFormQuestionsForAdmin.options", mentorOptions.error);
   return {
     ok: true,
     questions: result.questions,
     wording: { mentor: mentor.wording, mentee: mentee.wording },
+    // Bảng lựa chọn đọc hỏng không chặn cả trang: phần chữ / câu hỏi vẫn sửa được.
+    storedOptions:
+      mentorOptions.ok && menteeOptions.ok
+        ? { mentor: byKey(mentorOptions.rows), mentee: byKey(menteeOptions.rows) }
+        : null,
     intakeBatchCode: S12_BINDING.intakeBatchCode
   };
 }
@@ -270,4 +283,55 @@ export async function saveBuiltinWording(input: {
     afterData: { form_wording: { role: input.role, field: input.fieldKey, label: input.label, description: input.description } }
   });
   return { ok: true, message: reset ? "Đã trả về chữ mặc định." : "Đã lưu. Mã trường và dữ liệu đã nộp giữ nguyên." };
+}
+
+/**
+ * VAM00055: lưu / trả về mặc định danh sách lựa chọn của một câu có sẵn.
+ * Đầu vào đã qua validateOptionEdit (options null = mặc định → xoá dòng tuỳ chỉnh).
+ * Chỉ chạm bảng application_form_field_options; không bao giờ chạm applications.
+ */
+export async function saveBuiltinOptions(input: {
+  role: FormQuestionRole;
+  fieldKey: string;
+  options: StoredOption[] | null;
+}): Promise<{ ok: boolean; message: string }> {
+  const g = await gate();
+  if (!g.ok) return g;
+  const current = await readOptionRows(g.client, g.intakeBatchId, input.role);
+  if (!current.ok) {
+    log("options.read", current.error);
+    return { ok: false, message: "Chưa sửa được lựa chọn: bảng lựa chọn chưa có (migration 20261216150000 chưa được chạy)." };
+  }
+  const before = current.rows.find((row) => row.field_key === input.fieldKey)?.options ?? null;
+  const table = g.client.from("application_form_field_options");
+  const { error } =
+    input.options === null
+      ? await table.delete().eq("intake_batch_id", g.intakeBatchId).eq("role", input.role).eq("field_key", input.fieldKey)
+      : await table.upsert(
+          {
+            intake_batch_id: g.intakeBatchId,
+            role: input.role,
+            field_key: input.fieldKey,
+            options: input.options,
+            updated_at: new Date().toISOString(),
+            updated_by: g.adminId
+          },
+          { onConflict: "intake_batch_id,role,field_key" }
+        );
+  if (error) {
+    log("options", error);
+    return { ok: false, message: "Không lưu được lựa chọn." };
+  }
+  await writeAdminAudit(g.client, {
+    actionType: AUDIT_ACTION,
+    beforeData: { form_options: { role: input.role, field: input.fieldKey, options: before } },
+    afterData: { form_options: { role: input.role, field: input.fieldKey, options: input.options } }
+  });
+  return {
+    ok: true,
+    message:
+      input.options === null
+        ? "Đã trả về lựa chọn mặc định."
+        : "Đã lưu lựa chọn. Áp cho đơn nộp từ bây giờ; câu trả lời đã nộp giữ nguyên."
+  };
 }

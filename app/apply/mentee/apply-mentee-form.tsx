@@ -10,6 +10,7 @@ import { ApplyDraftNotice } from "../_components/draft-notice";
 import { MenteeSupportContacts } from "../_components/mentee-support-contacts";
 import { CustomQuestionsSection } from "../_components/custom-questions-section";
 import type { BuiltinWording, FormQuestion } from "@/lib/application-form-questions-core";
+import type { BuiltinOptionOverrides } from "@/lib/application-form-option-edits-core";
 import { DEFAULT_APPLICATION_FORM_TEXTS, type ApplicationFormTexts } from "@/lib/application-form-text-core";
 import {
   ApplicationForm,
@@ -51,7 +52,8 @@ export function ApplyMenteeForm({
   applyToken,
   texts = DEFAULT_APPLICATION_FORM_TEXTS,
   customQuestions = [],
-  wording = {}
+  wording = {},
+  optionOverrides = {}
 }: {
   applyToken?: string | null;
   /** Chữ admin sửa được — xem lib/application-form-text-core.ts. */
@@ -59,6 +61,8 @@ export function ApplyMenteeForm({
   /** Câu hỏi bổ sung (VAM00047). */
   customQuestions?: readonly FormQuestion[];
   wording?: BuiltinWording;
+  /** Lựa chọn trả lời admin đã sửa (VAM00055). Rỗng = như mã nguồn. */
+  optionOverrides?: BuiltinOptionOverrides;
 }) {
   // The action no longer redirects. It returns a state carrying
   // `applicationId` on a confirmed create, which is the only signal that
@@ -79,7 +83,7 @@ export function ApplyMenteeForm({
   }
 
   return (
-    <FormCustomizationContext.Provider value={{ wording, questions: customQuestions ?? [] }}>
+    <FormCustomizationContext.Provider value={{ wording, questions: customQuestions ?? [], options: optionOverrides }}>
     <AutosaveContext.Provider value={autosave.draftData}>
       <AutosaveRegistryContext.Provider value={autosave.registry}>
         <ApplicationForm

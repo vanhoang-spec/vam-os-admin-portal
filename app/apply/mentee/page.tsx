@@ -1,7 +1,11 @@
 import { FormRichText } from "@/components/form-rich-text";
 import { evaluateApplyGate } from "@/lib/apply-gate";
 import { getApplicationFormTexts } from "@/lib/application-form-texts";
-import { getActiveFormQuestions, getBuiltinWording } from "@/lib/application-form-questions-read";
+import {
+  getActiveFormQuestions,
+  getBuiltinOptionOverrides,
+  getBuiltinWording
+} from "@/lib/application-form-questions-read";
 import { ClosedFormView, PilotModeBanner } from "../_components/gate-views";
 import { ApplyMenteeForm } from "./apply-mentee-form";
 
@@ -38,6 +42,7 @@ export default async function ApplyMenteePage(props: { searchParams?: Promise<{ 
   const texts = await getApplicationFormTexts();
   const customQuestions = await getActiveFormQuestions("mentee");
   const wording = await getBuiltinWording("mentee");
+  const optionOverrides = await getBuiltinOptionOverrides("mentee");
 
   return (
     <>
@@ -64,7 +69,7 @@ export default async function ApplyMenteePage(props: { searchParams?: Promise<{ 
         </div>
       </section>
 
-      <ApplyMenteeForm applyToken={carriedToken} texts={texts} customQuestions={customQuestions} wording={wording} />
+      <ApplyMenteeForm applyToken={carriedToken} texts={texts} customQuestions={customQuestions} wording={wording} optionOverrides={optionOverrides} />
     </>
   );
 }
