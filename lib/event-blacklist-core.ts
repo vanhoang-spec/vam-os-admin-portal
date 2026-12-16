@@ -27,12 +27,36 @@ export type BlacklistEvent = {
 
 export type BlacklistRegistration = {
   registration_status?: string | null;
+  event_confirmed_at?: string | null;
   attendance_status?: string | null;
   checked_in_at?: string | null;
   is_walk_in?: boolean | null;
 };
 
 export type AttendanceOutcome = "attended" | "absent" | "not_counted" | "not_ended";
+
+/**
+ * Quy tắc xác định vắng mặt theo giai đoạn (VAM00052 mục 2.1):
+ *  - "registered": sự kiện trước chức năng Confirm (VAM00046) — đã đăng ký mà không check-in.
+ *  - "confirmed":  sự kiện tạo sau khi có Confirm VÀ có gắn form Confirm — đã Confirm mà không check-in.
+ * Sự kiện tạo sau mốc nhưng không gắn form Confirm thì không ai Confirm được, nên vẫn dùng "registered"
+ * (nếu không, mọi người đăng ký mà không đến đều thoát).
+ */
+export type AbsenceRule = "registered" | "confirmed";
+
+/** Mốc triển khai Confirm (#327 lên web tối 07/12/2026): 00:00 ngày 08/12/2026 giờ Việt Nam. */
+export const CONFIRM_RULE_SINCE = "2026-12-07T17:00:00Z";
+
+export const ABSENCE_RULE_LABEL: Record<AbsenceRule, string> = {
+  registered: "Đã đăng ký nhưng không check-in",
+  confirmed: "Đã Confirm nhưng không check-in"
+};
+
+export function absenceRuleFor(eventCreatedAt: string | null | undefined, hasConfirmForm: boolean): AbsenceRule {
+  if (!hasConfirmForm) return "registered";
+  const created = time(eventCreatedAt);
+  return created !== null && created >= Date.parse(CONFIRM_RULE_SINCE) ? "confirmed" : "registered";
+}
 
 /** Trạng thái đăng ký còn giữ chỗ: chỉ những lượt này mới có thể "vắng". */
 const ACTIVE_REGISTRATION = new Set(["registered", "pending_review", "confirmed"]);
@@ -58,13 +82,15 @@ export function eventHasEnded(event: BlacklistEvent, now: Date): boolean {
 export function attendanceOutcome(
   registration: BlacklistRegistration,
   event: BlacklistEvent,
-  now: Date
+  now: Date,
+  rule: AbsenceRule = "registered"
 ): AttendanceOutcome {
   if (!eventHasEnded(event, now)) return "not_ended";
   if (registration.checked_in_at || registration.attendance_status === "checked_in" || registration.is_walk_in === true) {
     return "attended";
   }
   if (!ACTIVE_REGISTRATION.has(String(registration.registration_status ?? ""))) return "not_counted";
+  if (rule === "confirmed" && !registration.event_confirmed_at) return "not_counted";
   return "absent";
 }
 
@@ -121,9 +147,7 @@ export function blacklistState(input: {
   if (input.removedAt) return { status: "removed", remaining: 0, scope };
   const nowMs = input.now.getTime();
   const started = scope.filter((event) => (time(event.starts_at) ?? 0) <= nowMs).length;
-  const remaining = input.absentEvent.series_id
-    ? scope.length - started
-    : Math.max(0, Math.floor(input.blockedCount) - started);
+  const remaining = input.absentEvent.series_id ? scope.length - started : Math.max(0, Math.floor(input.blockedCount) - started);
   return { status: remaining > 0 ? "active" : "expired", remaining, scope };
 }
 
@@ -133,14 +157,80 @@ export function parseBlockedCount(raw: unknown): { ok: true; value: number } | {
   if (!/^\d+$/.test(text)) return { ok: false, message: "Số event bị chặn phải là số nguyên dương." };
   const value = Number(text);
   if (value < 1 || value > BLACKLIST_MAX_COUNT) {
-    return { ok: false, message: `Số event bị chặn phải từ 1 đến ${BLACKLIST_MAX_COUNT}.` };
+    return {
+      ok: false,
+      message: `Số event bị chặn phải từ 1 đến ${BLACKLIST_MAX_COUNT}.`
+    };
   }
   return { ok: true, value };
 }
 
 export function cleanReason(raw: unknown): string {
-  const text = String(raw ?? "").trim().slice(0, 1000);
+  const text = String(raw ?? "")
+    .trim()
+    .slice(0, 1000);
   return text || DEFAULT_BLACKLIST_REASON;
+}
+
+/** Mỗi lượt đưa vào black list hàng loạt tối đa bấy nhiêu người (VAM00052). */
+export const BULK_BLACKLIST_MAX = 300;
+
+export type BlacklistSetting = { blockedCount: string; reason: string };
+
+/**
+ * Thiết lập áp cho một người khi đưa hàng loạt: ô nào admin sửa riêng (khác rỗng) thì dùng giá trị
+ * riêng, còn lại lấy thiết lập chung.
+ */
+export function effectiveSetting(common: BlacklistSetting, override?: Partial<BlacklistSetting> | null): BlacklistSetting {
+  const count = String(override?.blockedCount ?? "").trim();
+  const reason = String(override?.reason ?? "").trim();
+  return {
+    blockedCount: count || String(common.blockedCount ?? "").trim(),
+    reason: reason || String(common.reason ?? "").trim()
+  };
+}
+
+export type BulkBlacklistItem = {
+  registrationId: string;
+  blockedCount: number;
+  reason: string;
+};
+
+/**
+ * Kiểm danh sách gửi lên từ bước xác nhận. Sai một ô thì từ chối CẢ lượt (không ghi nửa chừng vì nhập
+ * nhầm). Lượt trùng chỉ giữ lần đầu.
+ */
+export function parseBulkBlacklistItems(
+  raw: unknown,
+  isId: (value: string) => boolean
+): { ok: true; items: BulkBlacklistItem[] } | { ok: false; message: string } {
+  if (!Array.isArray(raw) || raw.length === 0) return { ok: false, message: "Chưa chọn Mentee nào." };
+  if (raw.length > BULK_BLACKLIST_MAX)
+    return {
+      ok: false,
+      message: `Mỗi lượt tối đa ${BULK_BLACKLIST_MAX} Mentee.`
+    };
+  const seen = new Set<string>();
+  const items: BulkBlacklistItem[] = [];
+  for (const entry of raw) {
+    const value = (entry ?? {}) as {
+      registrationId?: unknown;
+      blockedCount?: unknown;
+      reason?: unknown;
+    };
+    const registrationId = String(value.registrationId ?? "").trim();
+    if (!isId(registrationId)) return { ok: false, message: "Danh sách có lượt đăng ký không hợp lệ." };
+    const count = parseBlockedCount(value.blockedCount);
+    if (!count.ok) return { ok: false, message: count.message };
+    if (seen.has(registrationId)) continue;
+    seen.add(registrationId);
+    items.push({
+      registrationId,
+      blockedCount: count.value,
+      reason: cleanReason(value.reason)
+    });
+  }
+  return { ok: true, items };
 }
 
 /** Nhận ra lỗi trigger black list (từ Supabase / PostgREST). */

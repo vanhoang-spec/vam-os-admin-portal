@@ -1,18 +1,12 @@
 import Link from "next/link";
 import { Card, EmptyState, ErrorBox, PageHeader } from "@/components/ui";
-import { addBlacklistEntryAction, removeBlacklistEntryAction, updateBlacklistReasonAction } from "@/app/actions/event-blacklist";
-import { BLACKLIST_MAX_COUNT, BLACKLIST_STATUS_LABEL, DEFAULT_BLACKLIST_REASON } from "@/lib/event-blacklist-core";
-import { ABSENCE_WINDOW_DAYS, getBlacklistPageData } from "@/lib/event-blacklist";
-import { formatDateTime } from "@/lib/utils";
+import { removeBlacklistEntryAction, updateBlacklistReasonAction } from "@/app/actions/event-blacklist";
+import { ABSENCE_RULE_LABEL, BLACKLIST_STATUS_LABEL } from "@/lib/event-blacklist-core";
+import { blacklistEventLabel as eventLabel, getBlacklistPageData } from "@/lib/event-blacklist";
+import { formatDate, formatDateTime } from "@/lib/utils";
+import { AbsenceBulkPanel } from "./absence-bulk-panel";
 
 export const dynamic = "force-dynamic";
-
-function eventLabel(event: Record<string, any> | null) {
-  if (!event) return "(sự kiện đã xoá)";
-  const name = String(event.event_name ?? "Sự kiện");
-  const session = event.series_id && event.series_index ? ` · buổi ${event.series_index}/${event.series_total ?? "?"}` : "";
-  return `${name}${session}`;
-}
 
 const STATUS_CLASS = {
   active: "bg-rose-50 text-rose-700",
@@ -20,9 +14,12 @@ const STATUS_CLASS = {
   removed: "bg-amber-50 text-amber-700"
 } as const;
 
-export default async function EventBlacklistPage(props: { searchParams: Promise<{ ok?: string; err?: string }> }) {
+export default async function EventBlacklistPage(props: { searchParams: Promise<{ ok?: string; err?: string; event?: string }> }) {
   const searchParams = await props.searchParams;
-  const data = await getBlacklistPageData();
+  const data = await getBlacklistPageData({
+    eventId: searchParams.event ?? null
+  });
+  const selectedId = data.selectedEvent ? String(data.selectedEvent.id) : "";
 
   return (
     <>
@@ -68,6 +65,7 @@ export default async function EventBlacklistPage(props: { searchParams: Promise<
                     <td className="p-2">
                       <form action={updateBlacklistReasonAction} className="flex flex-col gap-1">
                         <input type="hidden" name="id" value={entry.id} />
+                        <input type="hidden" name="event" value={selectedId} />
                         <textarea name="reason" defaultValue={entry.reason} rows={2} maxLength={1000} className="w-64 rounded border border-vam-line p-1 text-sm" />
                         <button type="submit" className="w-fit text-xs text-vam-green hover:underline">
                           Lưu lý do
@@ -89,15 +87,14 @@ export default async function EventBlacklistPage(props: { searchParams: Promise<
                       ) : null}
                     </td>
                     <td className="p-2">
-                      <span className={`rounded px-2 py-0.5 text-xs font-medium ${STATUS_CLASS[entry.status]}`}>
-                        {BLACKLIST_STATUS_LABEL[entry.status]}
-                      </span>
+                      <span className={`rounded px-2 py-0.5 text-xs font-medium ${STATUS_CLASS[entry.status]}`}>{BLACKLIST_STATUS_LABEL[entry.status]}</span>
                       {entry.removedAt ? <div className="mt-1 text-xs text-slate-500">{formatDateTime(entry.removedAt)}</div> : null}
                     </td>
                     <td className="p-2">
                       {entry.status === "active" ? (
                         <form action={removeBlacklistEntryAction}>
                           <input type="hidden" name="id" value={entry.id} />
+                          <input type="hidden" name="event" value={selectedId} />
                           <button type="submit" className="rounded border border-vam-line px-2 py-1 text-xs hover:bg-slate-50">
                             Gỡ sớm
                           </button>
@@ -113,53 +110,42 @@ export default async function EventBlacklistPage(props: { searchParams: Promise<
       </Card>
 
       <Card>
-        <h2 className="mb-1 text-base font-semibold">Vắng mặt ({ABSENCE_WINDOW_DAYS} ngày gần nhất)</h2>
+        <h2 className="mb-1 text-base font-semibold">Vắng mặt theo Event</h2>
         <p className="mb-2 text-xs text-slate-500">
-          Đăng ký còn hiệu lực mà không check-in ở sự kiện đã kết thúc. Đăng ký đã huỷ không tính vắng. Event vắng thuộc chuỗi: chỉ chặn N buổi tiếp
-          theo trong chính chuỗi đó. Event lẻ: chỉ chặn N event lẻ tiếp theo.
+          Chọn một Event đã kết thúc (mọi thời điểm). Event tạo trước chức năng Confirm: đã đăng ký nhưng không check-in. Event tạo sau và có form Confirm: đã Confirm
+          nhưng không check-in. Đăng ký đã huỷ không tính vắng. Event vắng thuộc chuỗi: chỉ chặn N buổi tiếp theo trong chính chuỗi đó. Event lẻ: chỉ chặn N event lẻ tiếp
+          theo.
         </p>
-        {data.absences.length === 0 ? (
-          <EmptyState message="Không có lượt vắng nào." />
+        <form method="get" className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <label htmlFor="loc-event" className="font-medium">
+            Event
+          </label>
+          <select id="loc-event" name="event" defaultValue={selectedId} className="max-w-xl rounded border border-vam-line p-1.5 text-sm">
+            {data.endedEvents.map((event) => (
+              <option key={event.id} value={event.id}>
+                {event.startsAt ? `${formatDate(event.startsAt)} · ` : ""}
+                {event.label}
+              </option>
+            ))}
+          </select>
+          <button type="submit" className="rounded-md border border-vam-line px-3 py-1.5 text-xs hover:bg-slate-50">
+            Lọc
+          </button>
+        </form>
+        {!data.selectedEvent ? (
+          <EmptyState message="Chưa có Event nào đã kết thúc trong phạm vi của bạn." />
         ) : (
-          <div className="vam-table-frame overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="text-xs uppercase text-slate-500">
-                <tr>
-                  <th className="p-2">Mentee</th>
-                  <th className="p-2">Event vắng</th>
-                  <th className="p-2">Đưa vào black list</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.absences.map((row) => (
-                  <tr key={row.registrationId} className="border-t border-vam-line align-top">
-                    <td className="p-2 font-medium">{row.fullName}</td>
-                    <td className="p-2">
-                      <div>{eventLabel(row.event)}</div>
-                      <div className="text-xs text-slate-500">{formatDateTime(row.event.starts_at)}</div>
-                    </td>
-                    <td className="p-2">
-                      {row.openEntry ? (
-                        <span className="text-xs text-slate-500">Đang trong black list</span>
-                      ) : (
-                        <form action={addBlacklistEntryAction} className="flex flex-wrap items-start gap-2">
-                          <input type="hidden" name="registration_id" value={row.registrationId} />
-                          <label className="text-xs">
-                            Số event bị chặn
-                            <input type="number" name="blocked_count" min={1} max={BLACKLIST_MAX_COUNT} defaultValue={1} required className="ml-1 w-16 rounded border border-vam-line p-1 text-sm" />
-                          </label>
-                          <input name="reason" defaultValue={DEFAULT_BLACKLIST_REASON} maxLength={1000} className="w-72 rounded border border-vam-line p-1 text-sm" />
-                          <button type="submit" className="rounded bg-vam-ink px-2 py-1 text-xs font-medium text-white hover:bg-vam-ink/90">
-                            Đưa vào black list
-                          </button>
-                        </form>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <p className="mb-2 text-xs text-slate-600">
+              {eventLabel(data.selectedEvent)} · {formatDateTime(data.selectedEvent.starts_at)} · Quy tắc vắng: {ABSENCE_RULE_LABEL[data.absenceRule]} ·{" "}
+              <strong>{data.absences.length}</strong> Mentee vắng
+            </p>
+            {data.absences.length === 0 ? (
+              <EmptyState message="Không có lượt vắng nào ở Event này." />
+            ) : (
+              <AbsenceBulkPanel key={selectedId} eventId={selectedId} rows={data.absences} />
+            )}
+          </>
         )}
       </Card>
     </>
