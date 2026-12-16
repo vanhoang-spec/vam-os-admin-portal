@@ -108,7 +108,7 @@ async function load(env) {
     throw new StepError("file_quet_hong");
   }
   log(`[${new Date().toISOString()}] ${write ? "GHI THẬT" : "CHẠY THỬ"}`);
-  log(`Bài trong file: ${scan.read} · không phải recap: ${scan.notRecap} · không đọc được: ${scan.unreadable}`);
+  log(`Bài trong file: ${scan.read} · không phải recap: ${scan.notRecap} · không đọc được: ${scan.unreadable} · cùng link khác nội dung (bỏ, cần xem tay): ${scan.conflicts}`);
   if (!scan.rows.length) throw new StepError("khong_co_bai");
   const newest = scan.rows.reduce((a, r) => (BigInt(r.fb_post_id) > BigInt(a) ? r.fb_post_id : a), "0");
   log(`Post id mới nhất: ${newest}`);

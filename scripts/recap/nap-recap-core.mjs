@@ -19,6 +19,7 @@ export function meetingDate(text, posted) {
   const fallback = { date: posted, fallback: true };
   if (!m) return fallback;
   const [day, month, year] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  // (năm luôn bắt buộc: "buổi 1 - 7/11" không có năm dễ đọc nhầm số buổi thành ngày)
   const t = Date.UTC(year, month - 1, day);
   const check = new Date(t);
   if (check.getUTCDate() !== day || check.getUTCMonth() !== month - 1) return fallback;
@@ -30,9 +31,10 @@ export function meetingDate(text, posted) {
 }
 
 function labelled(text, label) {
-  const m = String(text).match(new RegExp(`^[^\\p{L}\\n]*${label}\\s*[:：]\\s*(.+)$`, "imu"));
+  // Không neo đầu dòng: bài lấy từ Facebook có thể bị gộp thành một dòng.
+  const m = String(text).match(new RegExp(`(?<!\\p{L})${label}\\s*[:：]\\s*([^\\n#([|0-9–-]{2,60}?)(?=\\s*(?:$|[\\n#([|0-9–-]|mentor|mentee))`, "imu"));
   if (!m) return "";
-  return m[1].replace(/#\S+/g, "").replace(/[([|–-].*$/, "").trim();
+  return m[1].trim();
 }
 
 /**
@@ -43,6 +45,7 @@ export function parseScan(json) {
   const posts = Array.isArray(json) ? json : json?.posts;
   if (!Array.isArray(posts)) throw new Error("file quét không có mảng bài");
   const rows = new Map();
+  const conflicting = new Set();
   let notRecap = 0;
   let unreadable = 0;
   for (const p of posts) {
@@ -53,9 +56,11 @@ export function parseScan(json) {
     const id = String(p.post_id ?? url.match(/\/(?:posts|permalink)\/(\d+)/)?.[1] ?? "");
     const posted = vnDate(p.posted_at ?? p.posted_date ?? p.ngay_dang);
     if (!/^\d+$/.test(id) || !url || !posted || !text.trim()) { unreadable++; continue; }
-    const tags = [text, ...(Array.isArray(p.hashtags) ? p.hashtags : [])].join(" ");
+    const tags = [text, p.ma_mentee ?? "", p.ma_mentor ?? "", ...(Array.isArray(p.hashtags) ? p.hashtags : [])].join(" ");
     const codes = [...new Set((tags.toUpperCase().match(/UEH[A-Z]\d{4}(?!\d)/g) ?? []))];
     const when = meetingDate(text, posted);
+    const hash = createHash("sha256").update(text.normalize("NFC").replace(/\s+/g, " ").trim()).digest("hex");
+    if (rows.has(id) && rows.get(id).content_hash !== hash) conflicting.add(id);
     rows.set(id, {
       fb_post_id: id,
       recap_url: url,
@@ -63,13 +68,15 @@ export function parseScan(json) {
       meeting_date: when.date,
       date_fallback: when.fallback,
       codes,
-      ten_mentee: labelled(text, "mentee"),
-      ten_mentor: labelled(text, "mentor"),
+      ten_mentee: String(p.ten_mentee || labelled(text, "mentee")).trim(),
+      ten_mentor: String(p.ten_mentor || labelled(text, "mentor")).trim(),
       post_content: text,
-      content_hash: createHash("sha256").update(text.normalize("NFC").replace(/\s+/g, " ").trim()).digest("hex")
+      content_hash: hash
     });
   }
-  return { rows: [...rows.values()], read: posts.length, notRecap, unreadable };
+  // Cùng một link mà nội dung khác nhau: ít nhất một link sai, không đoán bài nào đúng.
+  for (const id of conflicting) rows.delete(id);
+  return { rows: [...rows.values()], read: posts.length, notRecap, unreadable, conflicts: conflicting.size };
 }
 
 // ---------------------------------------------------------------- che danh tính
@@ -80,6 +87,38 @@ export function fold(s) {
 }
 
 /**
+ * Che họ tên bất kể dấu đặt thế nào ("Hoà" / "Hòa", thiếu một dấu, không dấu): so trên bản bỏ dấu,
+ * rồi cắt đúng đoạn tương ứng trong bản gốc.
+ */
+function maskFolded(text, names) {
+  let flat = "";
+  const at = [];
+  for (let i = 0; i < text.length; i++) {
+    for (const ch of fold(text[i]).toLowerCase()) {
+      if (/\s/.test(ch)) continue;
+      flat += ch;
+      at.push(i);
+    }
+  }
+  const spans = [];
+  for (const name of names) {
+    const needle = fold(name).toLowerCase().replace(/\s+/g, "");
+    for (let k = flat.indexOf(needle); needle && k >= 0; k = flat.indexOf(needle, k + needle.length)) {
+      spans.push([at[k], at[k + needle.length - 1] + 1]);
+    }
+  }
+  spans.sort((x, y) => x[0] - y[0]);
+  let out = "";
+  let pos = 0;
+  for (const [from, to] of spans) {
+    if (from < pos) { pos = Math.max(pos, to); continue; }
+    out += text.slice(pos, from) + "[tên]";
+    pos = to;
+  }
+  return out + text.slice(pos);
+}
+
+/**
  * Che danh tính trong nội dung một recap. Ưu tiên che thừa hơn che thiếu:
  * bỏ nguyên dòng có nhãn người, mọi link, hashtag, email, dãy số dài, tên trong mùa và chữ viết hoa sau từ xưng hô.
  */
@@ -87,7 +126,8 @@ export function anonymize(content, names) {
   let out = String(content ?? "").normalize("NFC");
   out = out
     .split("\n")
-    .filter((line) => !/^[^\p{L}\n]*(mentor|mentee|họ( và)? tên|người (viết|tham gia|thực hiện)|thành viên|mssv|sđt|email|facebook)\b.{0,30}?[:：]/iu.test(line))
+    // Chỉ bỏ dòng ngắn: bài gộp một dòng mà mở đầu bằng nhãn thì bỏ dòng là mất cả bài.
+    .filter((line) => line.length > 160 || !/^[^\p{L}\n]*(mentor|mentee|họ( và)? tên|người (viết|tham gia|thực hiện)|thành viên|mssv|sđt|email|facebook)\b.{0,30}?[:：]/iu.test(line))
     .join("\n");
   out = out
     .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, "[email]")
@@ -98,15 +138,21 @@ export function anonymize(content, names) {
     .replace(/(?:\+?\d[\s.()-]?){8,}\d/g, (m) => (/^\d{1,2}[.-]\d{1,2}[.-]\d{4}$/.test(m.trim()) ? m : "[số]"));
 
   const terms = new Set();
+  const long = new Set();
   for (const raw of names ?? []) {
     const full = String(raw ?? "").normalize("NFC").trim().replace(/\s+/g, " ");
     const words = full.split(" ");
     if (words.length < 2) continue;
+    if (words.length >= 3) {
+      long.add(full);
+      long.add(fold(full));
+    }
     for (const v of [full, words.slice(-2).join(" ")]) {
       terms.add(v);
       terms.add(fold(v));
     }
   }
+  out = maskFolded(out, [...long]);
   const list = [...terms].sort((a, b) => b.length - a.length);
   for (let i = 0; i < list.length; i += 400) {
     const alt = list.slice(i, i + 400).map((t) => esc(t).replace(/ /g, "\\s+")).join("|");

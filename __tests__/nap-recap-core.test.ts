@@ -48,6 +48,37 @@ describe("parseScan", () => {
   });
 });
 
+describe("file quét gộp một dòng", () => {
+  const flat = (n: number, text: string) => ({
+    recap_url: `https://www.facebook.com/groups/1/permalink/${n}/`,
+    ngay_dang: "2026-12-11",
+    post_content: text
+  });
+  it("đọc tên theo nhãn giữa dòng", () => {
+    const [row] = parseScan([flat(1, "[RECAP] Mentee: Người Thử #UEHE0001 Mentor: Người Mẫu #UEHR0001 nội dung")]).rows;
+    expect(row).toMatchObject({ ten_mentee: "Người Thử", ten_mentor: "Người Mẫu" });
+  });
+  it("lấy mã và tên từ trường riêng nếu file có", () => {
+    const [row] = parseScan([{ ...flat(1, "nội dung"), ma_mentee: "UEHE0001", ten_mentee: "Người Thử" }]).rows;
+    expect(row).toMatchObject({ codes: ["UEHE0001"], ten_mentee: "Người Thử" });
+  });
+  it("cùng link khác nội dung thì không nạp bài nào trong hai bài", () => {
+    const out = parseScan([flat(1, "bài một"), flat(1, "bài hai"), flat(2, "bài ba")]);
+    expect(out.conflicts).toBe(1);
+    expect(out.rows.map((r: { fb_post_id: string }) => r.fb_post_id)).toEqual(["2"]);
+  });
+  it("che họ tên dính liền chữ khác", () => {
+    expect(anonymize("cảm ơnĐặng Thử Nghiệmđã chia sẻ", ["Đặng Thử Nghiệm"])).not.toContain("Nghiệm");
+  });
+  it.each(["Lê Hòa Thử", "lê hoà thu", "LÊ HOA THỬ"])("che họ tên dù dấu viết khác: %s", (written) => {
+    expect(anonymize(`hôm nay ${written} chia sẻ`, ["Lê Hoà Thử"])).toBe("hôm nay [tên] chia sẻ");
+  });
+  it("bài mở đầu bằng nhãn không bị bỏ cả bài", () => {
+    const text = "Mentee: [ẩn] " + "bàn về phân tích dữ liệu trong ngân hàng ".repeat(6);
+    expect(anonymize(text, [])).toContain("phân tích dữ liệu");
+  });
+});
+
 describe("anonymize", () => {
   const names = ["Đặng Thử Nghiệm", "Trần Văn Mẫu"];
   it.each([
