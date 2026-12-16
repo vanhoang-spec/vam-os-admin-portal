@@ -16,7 +16,12 @@ import { MENTORING_ISSUE_FORM_TEXT, MENTORING_ISSUE_OPTIONS, NOI_DUNG_KHAC, type
 
 type Loi = Record<string, string>;
 
-const O_NHAP = "mt-1 w-full rounded-md border border-vam-line bg-white px-3 py-2 text-sm focus:border-vam-green focus:outline-none";
+/**
+ * Chữ trong ô nhập PHẢI là 16 px trở lên trên điện thoại: iPhone Safari tự phóng to cả trang mỗi khi chạm
+ * vào một ô nhập có chữ dưới 16 px, và người điền (mentor/mentee bấm link từ tin nhắn) phải tự thu nhỏ lại
+ * mới thấy đủ form. Từ màn hình sm trở lên giữ 14 px cho gọn.
+ */
+const O_NHAP = "mt-1 w-full rounded-md border border-vam-line bg-white px-3 py-2 text-base sm:text-sm focus:border-vam-green focus:outline-none";
 
 export function MentoringIssueForm({ vai }: { vai: MentoringIssueRole }) {
   const text = MENTORING_ISSUE_FORM_TEXT[vai];
@@ -142,7 +147,7 @@ export function MentoringIssueForm({ vai }: { vai: MentoringIssueRole }) {
         <div className="mt-2 space-y-2">
           {MENTORING_ISSUE_OPTIONS.map((option, index) => (
             <label key={option.ma} className="flex items-start gap-2">
-              <input type="checkbox" name="vanDe" value={option.ma} checked={vanDe.includes(option.ma)} onChange={(e) => doiVanDe(option.ma, e.target.checked)} className="mt-0.5 h-4 w-4" />
+              <input type="checkbox" name="vanDe" value={option.ma} checked={vanDe.includes(option.ma)} onChange={(e) => doiVanDe(option.ma, e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
                 {index + 1}. {option[vai]}
               </span>
