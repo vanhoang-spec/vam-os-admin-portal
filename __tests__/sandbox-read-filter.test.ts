@@ -26,7 +26,36 @@ describe("parseSelectEmbeds", () => {
   });
 });
 
+describe("parseSelectEmbeds — không sinh đường sai cho request thật", () => {
+  it("bảng nhúng bên trong spread: không lọc (tránh PostgREST 400)", () => {
+    expect(parseSelectEmbeds("id, ...seasons(name, events(id), x:people!fk(id))")).toEqual([]);
+    expect(parseSelectEmbeds("id, ...seasons(name), events(id)")).toEqual([{ path: "events", table: "events" }]);
+  });
+  it("spread lồng trong nhúng thường: chỉ lọc tầng ngoài", () => {
+    expect(parseSelectEmbeds("id, matches(id, ...people!fk(full_name, events(id)))")).toEqual([{ path: "matches", table: "matches" }]);
+  });
+  it("!inner, count, cột ép kiểu, json path, aggregate: đường đúng", () => {
+    expect(parseSelectEmbeds("id::text, data->>a, mentee:people!inner(id), matches(count), total:amount.sum()")).toEqual([
+      { path: "mentee", table: "people" },
+      { path: "matches", table: "matches" },
+      { path: "total", table: "amount.sum" }
+    ]);
+  });
+});
+
 describe("applySandboxReadFilter", () => {
+  it("spread: chỉ lọc bảng gốc, URL không có đường lọc trong spread", () => {
+    const url = applySandboxReadFilter(`${BASE}/matches?select=id,...people!fk(full_name,events(id))`, "GET", CAP);
+    expect(params(url)).toEqual([["select", "id,...people!fk(full_name,events(id))"], ["is_sandbox", "eq.false"]]);
+  });
+  it("count=exact + HEAD + Prefer: chỉ thêm bộ lọc, giữ tham số cũ", () => {
+    const url = applySandboxReadFilter(`${BASE}/people?select=id&limit=1&offset=0&order=id.asc`, "HEAD", CAP);
+    expect(params(url)).toEqual([["select", "id"], ["limit", "1"], ["offset", "0"], ["order", "id.asc"], ["is_sandbox", "eq.false"]]);
+  });
+  it("đã có bộ lọc is_sandbox (người gọi tự đặt): không thêm trùng", () => {
+    const url = `${BASE}/matches?select=id&is_sandbox=eq.true`;
+    expect(applySandboxReadFilter(url, "GET", CAP)).toBe(url);
+  });
   it("đọc bảng có khu thử: thêm bộ lọc gốc và bộ lọc bảng nhúng", () => {
     const url = applySandboxReadFilter(`${BASE}/matches?select=id,mentee:people!fk(id),seasons(id)&status=eq.active`, "GET", CAP);
     expect(params(url)).toEqual([
