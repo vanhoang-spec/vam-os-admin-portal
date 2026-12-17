@@ -8,6 +8,9 @@ import { ParticipantShell } from "@/components/participant-shell";
 import { getParticipantDisplayName, getPersonDisplayName } from "@/lib/participant-person";
 import { MentorPreviewBanner } from "@/components/mentor-preview-banner";
 import { MENTOR_PREVIEW_COOKIE } from "@/lib/mentor-preview-core";
+import { getActiveSandboxSession } from "@/lib/sandbox";
+import { SANDBOX_COOKIE } from "@/lib/sandbox-core";
+import { SandboxBanner } from "@/components/sandbox-banner";
 import { getActiveMentorPreview } from "@/lib/mentor-preview";
 
 export const metadata: Metadata = {
@@ -63,12 +66,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // ra, và đó đã là một chỉ dẫn sai.
   if (requestHeaders.get("x-vam-participant-route") === "1") {
     // Admin đang "Xem như Mentor": khung hiện tên mentor đang được xem, kèm thanh báo.
-    const preview = await getActiveMentorPreview();
-    const displayName = preview ? await getPersonDisplayName(preview.personId) : await getParticipantDisplayName();
+    const sandbox = await getActiveSandboxSession();
+    const preview = sandbox ? null : await getActiveMentorPreview();
+    const shownPersonId = sandbox?.personId ?? preview?.personId ?? null;
+    const displayName = shownPersonId ? await getPersonDisplayName(shownPersonId) : await getParticipantDisplayName();
     const hasPreviewCookie = (await cookies()).has(MENTOR_PREVIEW_COOKIE);
+    const hasSandboxCookie = (await cookies()).has(SANDBOX_COOKIE);
     return (
       <html lang="vi">
         <body>
+          {hasSandboxCookie ? <SandboxBanner active={Boolean(sandbox)} /> : null}
           {hasPreviewCookie ? <MentorPreviewBanner mentorName={preview ? displayName : null} /> : null}
           <ParticipantShell displayName={displayName} hideLogout={hasPreviewCookie}>{children}</ParticipantShell>
         </body>
@@ -94,6 +101,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         <PreviewEnvironmentBanner />
         {(await cookies()).has(MENTOR_PREVIEW_COOKIE) ? <MentorPreviewBanner mentorName={null} /> : null}
+        {(await cookies()).has(SANDBOX_COOKIE) ? <SandboxBanner active={false} /> : null}
         <AppShell adminUser={adminUser}>{children}</AppShell>
       </body>
     </html>

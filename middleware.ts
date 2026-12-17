@@ -21,6 +21,7 @@ import {
   MENTOR_PREVIEW_COOKIE,
   isMentorPreviewBlockedWrite
 } from "@/lib/mentor-preview-core";
+import { SANDBOX_COOKIE } from "@/lib/sandbox-core";
 
 /**
  * Snapshot of the env vars the trusted lookup needs.
@@ -358,7 +359,7 @@ export async function middleware(request: NextRequest) {
   if (session.kind === "admin") {
     // Admin đang xem như Mentor: đường participant dùng khung của mentor. Dấu
     // vẫn đặt từ đường dẫn + cookie; trang tự kiểm lại quyền và chữ ký.
-    if (hasMentorPreviewCookie && isParticipantPath(request.nextUrl.pathname)) {
+    if ((hasMentorPreviewCookie || request.cookies.has(SANDBOX_COOKIE)) && isParticipantPath(request.nextUrl.pathname)) {
       const requestHeaders = new Headers(request.headers);
       requestHeaders.set("x-vam-participant-route", "1");
       const response = NextResponse.next({ request: { headers: requestHeaders } });

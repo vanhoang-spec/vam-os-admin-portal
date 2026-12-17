@@ -4,6 +4,7 @@ import { getCurrentSupabaseAuthUser, hasAnyAdminUserRow } from "@/lib/admin-auth
 import { resolveParticipantIdentity } from "@/lib/participant-auth";
 import { getParticipantProgram, participantRoleLabel } from "@/lib/participant-home";
 import { formatTimeRange } from "@/lib/utils";
+import { getActiveSandboxSession } from "@/lib/sandbox";
 import { getActiveMentorPreview } from "@/lib/mentor-preview";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +26,8 @@ export const dynamic = "force-dynamic";
  * (VAM00058) → mentor đã chọn; còn lại → chính người đăng nhập.
  */
 async function resolveViewerPersonId(): Promise<string | Error> {
+  const sandbox = await getActiveSandboxSession();
+  if (sandbox) return sandbox.personId;
   const preview = await getActiveMentorPreview();
   if (preview) return preview.personId;
 
