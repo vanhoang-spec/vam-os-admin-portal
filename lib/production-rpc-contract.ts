@@ -195,6 +195,10 @@ export const PRODUCTION_PROVIDED_RPCS: readonly string[] = [
  *             20260905140900_s12_withdrawn_application_quarantine_restore.sql (NOT applied)
  */
 export const PENDING_PRODUCTION_MIGRATION_RPCS: readonly string[] = [
+  // VAM00058 đợt 2 khu thử — 20261218090000_sandbox_guard.sql + 20261218100000_sandbox_testers.sql,
+  // dán Production TRƯỚC khi merge. Code chịu được khi chưa có (status hỏng → khu thử tắt, không lọc).
+  "vam_sandbox_status",
+  "vam_sandbox_reset",
   // Khoá lô gửi thư hàng loạt (một lô một lần chạy) — migration 20261120190000_khoa_lo_gui_thu.sql,
   // phải dán Production TRƯỚC khi merge.
   "email_batch_claim_run",
