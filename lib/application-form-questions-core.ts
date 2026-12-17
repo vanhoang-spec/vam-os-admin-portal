@@ -22,7 +22,8 @@ export const APPLICATION_FORM_QUESTIONS_PATH = "/admin/seasons-forms/questions";
 
 export const CUSTOM_ANSWERS_PAYLOAD_KEY = "custom_answers";
 
-export const FORM_QUESTION_ROLES = ["mentor", "mentee"] as const;
+/** "mentee_bo_sung" = form đăng ký mentee bổ sung (VAM00054 đợt 2), cùng danh mục câu với "mentee". */
+export const FORM_QUESTION_ROLES = ["mentor", "mentee", "mentee_bo_sung"] as const;
 export type FormQuestionRole = (typeof FORM_QUESTION_ROLES)[number];
 
 export const FORM_QUESTION_TYPES = ["short_text", "long_text", "single_choice", "multi_choice"] as const;

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { collectCustomAnswers, CUSTOM_ANSWERS_PAYLOAD_KEY, type FormQuestionRole } from "@/lib/application-form-questions-core";
 import { getActiveFormQuestions } from "@/lib/application-form-questions-read";
 import { evaluateApplyGate } from "@/lib/apply-gate";
+import { supplementaryQuestionRole } from "@/lib/supplementary-form-variant-read";
 import { isSupplementaryMenteeOpen } from "@/lib/supplementary-intake";
 import { INTAKE_CHANNEL_PAYLOAD_KEY, SUPPLEMENTARY_INTAKE_CHANNEL } from "@/lib/supplementary-intake-core";
 import {
@@ -621,7 +622,11 @@ async function submitMentee(formData: FormData, supplementary: boolean): Promise
         fieldErrors: [{ name: otherDetails.fieldName, label: otherDetails.fieldLabel }]
       };
     }
-    const customAnswers = await customAnswersFor("mentee", formData, rawPayload);
+    const customAnswers = await customAnswersFor(
+      supplementary ? await supplementaryQuestionRole() : "mentee",
+      formData,
+      rawPayload
+    );
     if (customAnswers) return customAnswers;
     const commitmentValidation = validateMenteeCommitments({
       acceptedKeys: acceptedAcknowledgementKeys("mentee", formData),

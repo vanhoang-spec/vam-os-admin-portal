@@ -5,6 +5,7 @@ import {
   getBuiltinOptionOverrides,
   getBuiltinWording
 } from "@/lib/application-form-questions-read";
+import { supplementaryQuestionRole } from "@/lib/supplementary-form-variant-read";
 import { readSupplementaryMenteeState } from "@/lib/supplementary-intake";
 import { ClosedFormView } from "../../_components/gate-views";
 import { ApplyMenteeForm } from "../apply-mentee-form";
@@ -18,7 +19,7 @@ export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 /**
- * VAM00054 đợt 1: link đăng ký bổ sung. Cùng câu hỏi với /apply/mentee; mở / đóng
+ * VAM00054: link đăng ký bổ sung. Đợt 2: câu hỏi riêng nếu admin đã tách form bổ sung; mở / đóng
  * độc lập (Mùa & Form đăng ký). Đọc hỏng = đóng.
  */
 export default async function ApplyMenteeSupplementaryPage() {
@@ -28,9 +29,11 @@ export default async function ApplyMenteeSupplementaryPage() {
   }
 
   const texts = await getApplicationFormTexts();
-  const customQuestions = await getActiveFormQuestions("mentee");
-  const wording = await getBuiltinWording("mentee");
-  const optionOverrides = await getBuiltinOptionOverrides("mentee");
+  // Đợt 2: đã tách riêng thì đọc câu hỏi của form bổ sung; chưa tách / đọc hỏng = dùng chung form chính.
+  const questionRole = await supplementaryQuestionRole();
+  const customQuestions = await getActiveFormQuestions(questionRole);
+  const wording = await getBuiltinWording(questionRole);
+  const optionOverrides = await getBuiltinOptionOverrides(questionRole);
 
   return (
     <>

@@ -14,6 +14,7 @@ import { readApplicationFormTextOverrides } from "@/lib/application-form-texts";
 import { readActiveRows, readOptionRows, readWordingRows, rowToQuestion } from "@/lib/application-form-questions-read";
 import type { StoredOption } from "@/lib/application-form-option-edits-core";
 import { writeAdminAudit } from "@/lib/events";
+import { readSupplementarySync, type SupplementarySyncView } from "@/lib/supplementary-form-sync";
 import { getAdminScopeContext, getScopeLevelForSeason } from "@/lib/program-scope";
 import { getSupabaseServiceRoleClient } from "@/lib/supabase-server";
 
@@ -53,9 +54,13 @@ export async function canManageFormQuestionsForSeason(seasonId: string): Promise
   }
 }
 
-type Gate =
+export type Gate =
   | { ok: true; client: Client; adminId: string; intakeBatchId: string }
   | { ok: false; message: string };
+
+export async function formQuestionsGate(): Promise<Gate> {
+  return gate();
+}
 
 async function gate(): Promise<Gate> {
   const admin = await getCurrentAdminUser();
@@ -79,6 +84,8 @@ export async function readFormQuestionsForAdmin(): Promise<
       /** VAM00055: lựa chọn đã lưu (thô) theo mã trường; null = bảng chưa có (migration chưa áp). */
       storedOptions: Record<FormQuestionRole, Record<string, unknown>> | null;
       intakeBatchCode: string;
+      /** VAM00054 đợt 2: trạng thái tách riêng + danh sách thay đổi chờ đồng bộ của form bổ sung. */
+      supplementary: SupplementarySyncView;
     } | { ok: false; message: string }
 > {
   const g = await gate();
@@ -93,24 +100,27 @@ export async function readFormQuestionsForAdmin(): Promise<
   }
   const mentor = await readWordingRows(g.client, g.intakeBatchId, "mentor");
   const mentee = await readWordingRows(g.client, g.intakeBatchId, "mentee");
-  if (!mentor.ok || !mentee.ok) {
+  const boSung = await readWordingRows(g.client, g.intakeBatchId, "mentee_bo_sung");
+  if (!mentor.ok || !mentee.ok || !boSung.ok) {
     return { ok: false, message: "Chưa đọc được bảng chữ câu hỏi. Có thể migration 20261208150000 chưa được chạy." };
   }
   const mentorOptions = await readOptionRows(g.client, g.intakeBatchId, "mentor");
   const menteeOptions = await readOptionRows(g.client, g.intakeBatchId, "mentee");
+  const boSungOptions = await readOptionRows(g.client, g.intakeBatchId, "mentee_bo_sung");
   const byKey = (rows: Array<{ field_key?: unknown; options?: unknown }>) =>
     Object.fromEntries(rows.map((row) => [String(row.field_key ?? ""), row.options]));
   if (!mentorOptions.ok) log("readFormQuestionsForAdmin.options", mentorOptions.error);
   return {
     ok: true,
     questions: result.questions,
-    wording: { mentor: mentor.wording, mentee: mentee.wording },
+    wording: { mentor: mentor.wording, mentee: mentee.wording, mentee_bo_sung: boSung.wording },
     // Bảng lựa chọn đọc hỏng không chặn cả trang: phần chữ / câu hỏi vẫn sửa được.
     storedOptions:
-      mentorOptions.ok && menteeOptions.ok
-        ? { mentor: byKey(mentorOptions.rows), mentee: byKey(menteeOptions.rows) }
+      mentorOptions.ok && menteeOptions.ok && boSungOptions.ok
+        ? { mentor: byKey(mentorOptions.rows), mentee: byKey(menteeOptions.rows), mentee_bo_sung: byKey(boSungOptions.rows) }
         : null,
-    intakeBatchCode: S12_BINDING.intakeBatchCode
+    intakeBatchCode: S12_BINDING.intakeBatchCode,
+    supplementary: await readSupplementarySync(g.client, g.intakeBatchId)
   };
 }
 
