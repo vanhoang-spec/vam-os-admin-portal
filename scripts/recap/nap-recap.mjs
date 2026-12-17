@@ -60,10 +60,17 @@ function findScan() {
     if (!args[i + 1]) throw new StepError("thieu_file_quet");
     return args[i + 1];
   }
-  const days = readdirSync(HOME).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().reverse();
-  for (const d of days) {
-    const f = join(HOME, d, `recap-${GROUP_ID}.json`);
-    if (!existsSync(f)) continue;
+  // Extension Chrome chỉ lưu được vào Downloads; HOME giữ cho file đặt tay.
+  const found = [];
+  for (const root of [HOME, join(homedir(), "Downloads", "vam-recap")]) {
+    if (!existsSync(root)) continue;
+    for (const d of readdirSync(root).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))) {
+      const f = join(root, d, `recap-${GROUP_ID}.json`);
+      if (existsSync(f)) found.push({ d, f });
+    }
+  }
+  found.sort((a, b) => b.d.localeCompare(a.d));
+  for (const { d, f } of found) {
     if (Date.now() - statSync(f).mtimeMs > MAX_AGE_H * 3600_000) throw new StepError("file_quet_cu", d);
     return f;
   }
