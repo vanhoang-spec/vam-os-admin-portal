@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/app/actions/mail-kiem-truoc", () => ({ kiemTruocThuAction: vi.fn() }));
 vi.mock("@/app/actions/bulk-mail", () => ({
   previewRecapNoticeAction: vi.fn(),
   sendTestRecapNoticeAction: vi.fn(),

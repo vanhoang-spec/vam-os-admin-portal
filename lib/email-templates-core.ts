@@ -169,7 +169,9 @@ export const MAX_NAME_LENGTH = 120;
 export const MAX_SUBJECT_LENGTH = 200;
 export const MAX_BODY_LENGTH = 8_000;
 
-const PLACEHOLDER_PATTERN = /\{\{\s*([a-z0-9_]{1,40})\s*\}\}/g;
+// Ô có thể mang giá trị thay thế (VAM00057): `{{xung_ho|Anh/Chị}}`, hoặc `{{xung_ho|}}` = để trống.
+// Phần sau `|` không chứa `{ } | < >` hay xuống dòng. Nhóm 1 vẫn là tên ô, nên mọi chỗ đọc ô cũ không đổi.
+const PLACEHOLDER_PATTERN = /\{\{\s*([a-z0-9_]{1,40})\s*(?:\|[^{}|<>\r\n]{0,80})?\}\}/g;
 
 /**
  * Mọi ô điền đoạn văn bản thực sự dùng, theo thứ tự xuất hiện lần đầu.
@@ -324,7 +326,7 @@ export type RenderResult =
  * Bức thư hỏng bị bỏ lại một mình: các thư khác trong cùng lô vẫn đi, và người
  * bị thiếu dữ liệu được báo theo tên ô để còn sửa.
  */
-export function renderTemplate(input: {
+function renderTemplateCore(input: {
   kind: TemplateKind;
   subject: string;
   body: string;
@@ -401,7 +403,7 @@ export type RenderHtmlResult =
  *
  * `html` phải là HTML đã lọc. Hàm này không lọc lại: nó thuần, chạy được cả trong trình duyệt (xem trước).
  */
-export function renderTemplateHtml(input: {
+function renderTemplateHtmlCore(input: {
   kind: TemplateKind;
   html: string;
   values: Record<string, string | number | null | undefined>;
@@ -468,3 +470,80 @@ export const TEMPLATE_STATUS_LABELS: Record<TemplateStatus, string> = {
   approved: "Đã duyệt",
   archived: "Đã lưu trữ"
 };
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Giá trị thay thế khi ô thiếu dữ liệu (VAM00057 đợt 1)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Độ dài tối đa của giá trị thay thế trong `{{ô|giá trị thay thế}}`. */
+export const MAX_FALLBACK_LENGTH = 80;
+
+const FALLBACK_TOKEN = /\{\{\s*([a-z0-9_]{1,40})\s*\|([^{}|<>\r\n]{0,80})\}\}/g;
+/** Ô giả, chỉ sống trong một lần điền: đánh dấu chỗ người soạn chọn "để trống". */
+const BLANK_SENTINEL = "zz_vam_de_trong";
+
+type MergeValues = Record<string, string | number | null | undefined>;
+
+function hasValue(values: MergeValues, key: string): boolean {
+  const value = values[key];
+  return value !== null && value !== undefined && String(value).trim() !== "";
+}
+
+/**
+ * Đổi các ô có giá trị thay thế thành dạng mà bộ điền cũ hiểu, cho MỘT người nhận.
+ *
+ * - Người nhận có dữ liệu cho ô: `{{ô|…}}` thành `{{ô}}` — điền như cũ.
+ * - Không có, giá trị thay thế khác rỗng: thay bằng đúng chữ người soạn gõ. Không suy đoán gì thêm
+ *   (giới tính, xưng hô… không có thì dùng chữ admin đặt, không tự đặt "Anh"/"Chị").
+ * - Không có, giá trị thay thế rỗng (`{{ô|}}`): xoá ô cùng khoảng trắng thừa, như ô `emptyAllowed`.
+ *   Riêng ô bắt buộc (tên người nhận, mùa) không được chọn để trống: giữ `{{ô}}` để thư bị chặn như cũ.
+ *
+ * Mẫu không dùng `|` đi qua nguyên vẹn từng byte, nên mọi thư đang có (kể cả thư Recap) không đổi.
+ * Chữ thay thế nằm trong mẫu: ở thân HTML nó đã qua bộ lọc HTML cùng mẫu, và không chứa `<`, `>`.
+ */
+export function applyFallbacks(kind: TemplateKind, text: string, values: MergeValues): string {
+  const source = String(text ?? "");
+  if (!source.includes("|")) return source;
+  const required = new Set((TEMPLATE_SPECS[kind]?.placeholders ?? []).filter((row) => row.required).map((row) => row.key));
+  let blanked = false;
+  const out = source.replace(FALLBACK_TOKEN, (_match, key: string, fallback: string) => {
+    if (hasValue(values, key)) return `{{${key}}}`;
+    const literal = fallback.trim();
+    if (literal) return literal;
+    if (required.has(key)) return `{{${key}}}`;
+    blanked = true;
+    return `{{${BLANK_SENTINEL}}}`;
+  });
+  return blanked ? removeBlankPlaceholders(out, new Set([BLANK_SENTINEL])) : out;
+}
+
+/** Các ô người soạn đã đặt giá trị thay thế (kể cả "để trống"), theo thứ tự xuất hiện. */
+export function fallbackKeys(text: string): string[] {
+  const found: string[] = [];
+  for (const match of Array.from(String(text ?? "").matchAll(FALLBACK_TOKEN))) {
+    if (!found.includes(match[1])) found.push(match[1]);
+  }
+  return found;
+}
+
+/**
+ * Điền một mẫu thư cho MỘT người nhận. Giá trị thay thế (`{{ô|…}}`) xử lý trước, rồi đúng luật cũ:
+ * ô thiếu dữ liệu mà không có giá trị thay thế thì chặn cả bức thư.
+ */
+export function renderTemplate(input: {
+  kind: TemplateKind;
+  subject: string;
+  body: string;
+  values: MergeValues;
+}): RenderResult {
+  return renderTemplateCore({
+    ...input,
+    subject: applyFallbacks(input.kind, input.subject, input.values),
+    body: applyFallbacks(input.kind, input.body, input.values)
+  });
+}
+
+/** Như `renderTemplate`, cho thân thư HTML của mẫu thiết kế (giá trị người nhận vẫn được escape). */
+export function renderTemplateHtml(input: { kind: TemplateKind; html: string; values: MergeValues }): RenderHtmlResult {
+  return renderTemplateHtmlCore({ ...input, html: applyFallbacks(input.kind, input.html, input.values) });
+}

@@ -522,6 +522,11 @@ export function TemplateEditor({
             Bấm một nút để chèn vào chỗ con trỏ đang đứng. Hệ thống điền giá trị thật của từng
             người lúc gửi.
           </p>
+          <p className="mt-1 text-xs text-slate-500" data-testid="goi-y-gia-tri-thay-the">
+            Người nhận thiếu dữ liệu thì thư bị chặn. Muốn thư vẫn đi, đặt giá trị thay thế sau dấu |:{" "}
+            <code>{"{{xung_ho|Anh/Chị}}"}</code> dùng chữ “Anh/Chị”, <code>{"{{ma_thanh_vien|}}"}</code> để trống.
+            Hệ thống không tự đoán giới tính hay xưng hô.
+          </p>
           <ul className="mt-3 flex flex-col gap-2">
             {spec.placeholders.map((placeholder) => (
               <li key={placeholder.key}>
