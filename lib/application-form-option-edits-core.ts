@@ -32,7 +32,7 @@ export type OptionEditPolicy = "open" | "codes";
  * "codes": mã được lib/match-profile-core, lib/matching-round2, lib/application-approvals,
  * báo cáo tuyển / phỏng vấn đọc theo — chỉ sửa chữ, ẩn, đổi thứ tự.
  */
-export const OPTION_EDIT_POLICY: Readonly<Record<FormQuestionRole, Readonly<Record<string, OptionEditPolicy>>>> = {
+const BASE_OPTION_EDIT_POLICY = {
   mentor: {
     current_city: "open",
     years_of_experience: "codes",
@@ -62,6 +62,11 @@ export const OPTION_EDIT_POLICY: Readonly<Record<FormQuestionRole, Readonly<Reco
     available_for_kickoff: "open",
     referrer_or_source: "open"
   }
+} satisfies Record<"mentor" | "mentee", Readonly<Record<string, OptionEditPolicy>>>;
+
+export const OPTION_EDIT_POLICY: Readonly<Record<FormQuestionRole, Readonly<Record<string, OptionEditPolicy>>>> = {
+  ...BASE_OPTION_EDIT_POLICY,
+  mentee_bo_sung: BASE_OPTION_EDIT_POLICY.mentee
 };
 
 export const OPTION_LABEL_MAX = 200;

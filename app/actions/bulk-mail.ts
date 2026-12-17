@@ -11,7 +11,7 @@ import {
   describeRunResult,
   resolveAudienceChoice
 } from "@/lib/bulk-mail-core";
-import { readCustomListSpec, recipientKey, selectCustomRecipients } from "@/lib/bulk-mail-custom-core";
+import { recipientKey, selectCustomRecipients } from "@/lib/bulk-mail-custom-core";
 import { RECAP_AUDIENCE, countCcMentors } from "@/lib/bulk-mail-recap-core";
 import {
   RECAP_NOTICE_AUDIENCE,
@@ -30,19 +30,17 @@ import {
 import {
   EXTERNAL_CONFIRM_FIELD,
   EXTERNAL_FILE_FIELD,
-  EXTERNAL_RECIPIENTS_FIELD,
-  appendExternalRecipients,
   externalEntriesToText,
   isExternalRecipient,
   namelessExternals,
   parseExternalRecipientTable,
-  parseExternalRecipientText,
   templateUsesRecipientName,
   withExternalLabel
 } from "@/lib/bulk-mail-external-core";
 import { readEmailListXlsx } from "@/lib/ai/uploads";
+import { ANH_XA_CHUA_BAT, dungDanhSachTuyChinh } from "@/lib/mail-danh-sach-tuy-chinh";
+import { moTaTuFile } from "@/lib/mail-anh-xa-core";
 import {
-  buildCustomRecipientUniverse,
   createCustomEmailBatch,
   createEmailBatch,
   createNoRecapEmailBatch,
@@ -517,18 +515,14 @@ export async function previewCustomListAction(
     const auth = await authorize();
     if (!auth.ok) return failPreview(auth.state.message ?? "Không có quyền.", signature);
 
-    const parsed = readCustomListSpec(formData);
-    if (!parsed.ok) return failPreview(parsed.message, signature);
-
-    const external = parseExternalRecipientText(formData.get(EXTERNAL_RECIPIENTS_FIELD));
-    if (!external.ok) return failPreview(external.message, signature);
-
-    const universe = await buildCustomRecipientUniverse({ seasonId: auth.seasonId, spec: parsed.spec });
-    if (universe.error) return failPreview(universe.error, signature);
+    const built = await dungDanhSachTuyChinh(formData, auth.seasonId);
+    if (!built.ok) return failPreview(built.message, signature);
+    const { external, label: universeLabel } = built.value;
+    const universe = { label: universeLabel, partition: { unreachable: built.value.partition.unreachable } };
+    const merged = { overlap: built.value.overlap, added: built.value.added };
 
     const hasExternal = external.entries.length > 0 || external.invalidCount > 0;
-    const merged = appendExternalRecipients(universe.partition, external.entries);
-    const rows = merged.partition.sendable;
+    const rows = built.value.partition.sendable;
 
     // Chỉ khi có người ngoài mới cần biết mẫu thư có dùng ô tên không. Không đọc được mẫu thì coi
     // như CÓ dùng: khoá nút gửi với người trống tên là lỗi an toàn, gửi "Xin chào ," thì không.
@@ -549,7 +543,10 @@ export async function previewCustomListAction(
         fullName: row.fullName,
         email: row.email,
         roleWord: RECIPIENT_ROLE_WORDS[row.role],
-        ...(isExternalRecipient(row) ? { external: true } : {})
+        ...(isExternalRecipient(row) ? { external: true } : {}),
+        ...(row.hoSoId ? { khopHoSo: true } : {}),
+        ...(row.doiChieu?.trangThai === "canh_bao" ? { canhBao: row.doiChieu.lyDo } : {}),
+        ...(row.fileValues ? { tuFile: moTaTuFile(row.fileValues) } : {})
       })),
       unreachable: universe.partition.unreachable.slice(0, 30).map((row) => `${row.fullName}: ${row.reason}`),
       unreachableCount: universe.partition.unreachable.length,
@@ -560,7 +557,10 @@ export async function previewCustomListAction(
             invalidCount: external.invalidCount,
             duplicates: external.duplicates,
             overlap: merged.overlap,
-            nameless: namelessExternals(rows).length
+            nameless: namelessExternals(rows).length,
+            khopHoSo: rows.filter((row) => row.hoSoId).length,
+            canhBao: rows.filter((row) => row.doiChieu?.trangThai === "canh_bao").length,
+            anhXaTat: built.value.anhXaBiTat ? ANH_XA_CHUA_BAT : null
           }
         : null,
       nameRequired,
@@ -622,9 +622,6 @@ export async function startCustomBulkSendAction(
     const templateId = String(formData.get("template_id") ?? "").trim();
     if (!templateId) return fail("Chưa chọn mẫu thư.");
 
-    const parsed = readCustomListSpec(formData);
-    if (!parsed.ok) return fail(parsed.message);
-
     const template = await approvedTemplate(templateId, auth.seasonId);
     if (!template.ok) return template.state;
     const row = template.row;
@@ -632,14 +629,10 @@ export async function startCustomBulkSendAction(
 
     // Email ngoài VAM (VAM00027) đọc lại từ chữ form mang theo, bằng đúng bộ đọc của bước xem
     // trước; mọi khoá `external:` gửi lên phải nằm trong danh sách đọc lại đó.
-    const external = parseExternalRecipientText(formData.get(EXTERNAL_RECIPIENTS_FIELD));
-    if (!external.ok) return fail(external.message);
-
-    const universe = await buildCustomRecipientUniverse({ seasonId: auth.seasonId, spec: parsed.spec });
-    if (universe.error) return fail(universe.error);
-
-    const merged = appendExternalRecipients(universe.partition, external.entries);
-    const selected = selectCustomRecipients(merged.partition.sendable, formData.getAll("recipient_key"));
+    const built = await dungDanhSachTuyChinh(formData, auth.seasonId);
+    if (!built.ok) return fail(built.message);
+    const universe = { label: built.value.label };
+    const selected = selectCustomRecipients(built.value.partition.sendable, formData.getAll("recipient_key"));
     if (!selected.ok) return fail(selected.message);
 
     const externals = selected.rows.filter(isExternalRecipient);
@@ -727,7 +720,7 @@ export async function readExternalEmailFileAction(
     const upload = await readEmailListXlsx(formData, EXTERNAL_FILE_FIELD);
     if (!upload.ok) return failFile(upload.message);
 
-    const table = parseExternalRecipientTable(upload.table);
+    const table = parseExternalRecipientTable(upload.table, formData);
     if (!table.ok) return failFile(`${upload.name}: ${table.message}`);
     if (!table.entries.length) {
       return {
@@ -744,6 +737,8 @@ export async function readExternalEmailFileAction(
       token: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
       fileName: upload.name,
       text: externalEntriesToText(table.entries),
+      columns: table.columns ?? [],
+      mapping: table.mapping ?? {},
       count: table.entries.length,
       nameless,
       problems: table.problems,

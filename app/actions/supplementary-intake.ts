@@ -3,6 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentAdminUser } from "@/lib/admin-auth";
 import { getAdminScopeContext, getScopeLevelForSeason } from "@/lib/program-scope";
+import { APPLICATION_FORM_QUESTIONS_PATH } from "@/lib/application-form-questions-core";
+import { formQuestionsGate } from "@/lib/application-form-questions";
+import { applySupplementarySync, copyMainToSupplementary } from "@/lib/supplementary-form-sync";
 import { readSupplementaryMenteeState, writeSupplementaryMenteeState } from "@/lib/supplementary-intake";
 import {
   canToggleSupplementaryForm,
@@ -48,4 +51,46 @@ export async function setSupplementaryMenteeStateAction(
     console.error("[supplementary-intake] action failed", error);
     return { ok: false, message: "Lỗi hệ thống. Thử lại." };
   }
+}
+
+/** VAM00054 đợt 2: sao form chính sang form bổ sung (tách riêng / làm lại từ đầu). */
+export async function copyMainToSupplementaryAction(
+  _previous: SupplementaryActionState,
+  formData: FormData
+): Promise<SupplementaryActionState> {
+  try {
+    if (formData.get("confirm") !== "yes") return { ok: false, message: "Tick ô xác nhận trước khi sao." };
+    const g = await formQuestionsGate();
+    if (!g.ok) return g;
+    const result = await copyMainToSupplementary({ client: g.client, intakeBatchId: g.intakeBatchId, adminId: g.adminId });
+    if (result.ok) refreshForms();
+    return result;
+  } catch (error) {
+    console.error("[supplementary-intake] copy failed", error);
+    return { ok: false, message: "Lỗi hệ thống. Thử lại." };
+  }
+}
+
+/** VAM00054 đợt 2: áp đồng bộ một chiều form chính → bổ sung sau khi admin xác nhận. */
+export async function applySupplementarySyncAction(
+  _previous: SupplementaryActionState,
+  formData: FormData
+): Promise<SupplementaryActionState> {
+  try {
+    const g = await formQuestionsGate();
+    if (!g.ok) return g;
+    const ticked = new Set(formData.getAll("overwrite").map(String));
+    const expected = new Set(formData.getAll("item").map(String));
+    const result = await applySupplementarySync({ client: g.client, intakeBatchId: g.intakeBatchId, adminId: g.adminId }, ticked, expected);
+    if (result.ok) refreshForms();
+    return result;
+  } catch (error) {
+    console.error("[supplementary-intake] sync failed", error);
+    return { ok: false, message: "Lỗi hệ thống. Thử lại." };
+  }
+}
+
+function refreshForms() {
+  revalidatePath(APPLICATION_FORM_QUESTIONS_PATH);
+  revalidatePath(SUPPLEMENTARY_MENTEE_PATH);
 }

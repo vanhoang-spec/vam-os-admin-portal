@@ -7,6 +7,7 @@
  * Không I/O — để test chạy được mà không cần database và không gửi thư thật.
  */
 
+import { chuGioiTinh } from "@/lib/mail-anh-xa-core";
 import { normalizeEmailAddress } from "@/lib/email-core";
 import { TEMPLATE_SPECS, type TemplateKind } from "@/lib/email-templates-core";
 import { isRecapMonth } from "@/lib/bulk-mail-recap-core";
@@ -414,6 +415,15 @@ export type BulkRecipient = {
   recapStats?: RecapStats;
   /** Thư tổng hợp gửi mentor (VAM00056): các mentee đang liên kết và recap của họ, chốt lúc mở lô. */
   mentorRecap?: MentorRecapEntry[];
+  /**
+   * Ô điền lấy từ cột đã ánh xạ của file Excel (VAM00057 đợt 2): xưng hô, giới tính, tên tổ chức…
+   * Chỉ người ngoài của Danh sách tùy chỉnh có; chốt vào lô (`merge_values.tu_file`).
+   */
+  fileValues?: Record<string, string>;
+  /** Hồ sơ `people` khớp CHẮC theo email (VAM00057 đợt 2); chốt vào lô (`merge_values.ho_so`). */
+  hoSoId?: string;
+  /** Kết quả đối chiếu với Database, chỉ để hiện cảnh báo lúc xem trước. */
+  doiChieu?: { trangThai: "khop" | "canh_bao" | "khong_co"; lyDo: string | null };
 };
 
 /**
@@ -444,6 +454,7 @@ export function buildRecipientValues(input: {
   recipient: BulkRecipient;
   seasonCode: string;
 }): Record<string, string> {
+  const file = input.recipient.fileValues ?? {};
   const source: Record<string, string> = {
     ten_nguoi_nhan: input.recipient.fullName,
     mua: input.seasonCode,
@@ -452,7 +463,14 @@ export function buildRecipientValues(input: {
     // Mentee được gọi là "Bạn" trong thư; BTC và người tham dự sự kiện không
     // mang giới tính trong lô. Chỉ mentor có xưng hô — còn lại để trống, và ô
     // `emptyAllowed` tự gộp khoảng trắng thừa.
-    xung_ho: input.recipient.role === "mentor" ? formOfAddressForGender(input.recipient.gender) : "",
+    // Hồ sơ trước (VAM00057 đợt 2: ưu tiên Database), không có thì cột xưng hô của file. Không suy đoán.
+    xung_ho: (input.recipient.role === "mentor" ? formOfAddressForGender(input.recipient.gender) : "") || (file.xung_ho ?? ""),
+    gioi_tinh: chuGioiTinh(input.recipient.gender) || (file.gioi_tinh ?? ""),
+    ten_to_chuc: file.ten_to_chuc ?? "",
+    ten_su_kien: file.ten_su_kien ?? "",
+    cot_them_1: file.cot_them_1 ?? "",
+    cot_them_2: file.cot_them_2 ?? "",
+    cot_them_3: file.cot_them_3 ?? "",
     // Không có số liệu thì để trống để `renderTemplate` CHẶN lá thư; không bao giờ suy ra 0.
     so_recap: input.recipient.recapStats ? String(input.recipient.recapStats.count) : "",
     tu_ngay: input.recipient.recapStats ? toVietnamDateInput(input.recipient.recapStats.from) : "",

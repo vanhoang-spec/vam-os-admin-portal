@@ -2,6 +2,7 @@ import "server-only";
 
 import { evaluateApplyGate } from "@/lib/apply-gate";
 import { isSupplementaryMenteeOpen } from "@/lib/supplementary-intake";
+import { countsAsSameSeasonDuplicate } from "@/lib/supplementary-intake-core";
 import { S12_BINDING } from "@/lib/application-form-controls";
 import { emailsEqual, escapeIlikePattern, isValidEmail, normalizeEmail } from "@/lib/identity";
 import { getSupabaseServiceRoleClient, getSupabaseServiceRoleEnvStatus } from "@/lib/supabase-server";
@@ -339,7 +340,7 @@ export async function submitPilotApplication(
   // to avoid short emails matching many unrelated rows and overflowing the limit.
   let { data: duplicateCandidates, error: dupErr } = await client
     .from("applications")
-    .select("id,email_primary")
+    .select("id,email_primary,raw_payload")
     .eq("season_id", seasonRow.id)
     .eq("role_applied", input.role)
     .ilike("email_primary", exactLookupPattern)
@@ -348,7 +349,7 @@ export async function submitPilotApplication(
   if (!dupErr && (duplicateCandidates ?? []).length === 0) {
     const fallback = await client
       .from("applications")
-      .select("id,email_primary")
+      .select("id,email_primary,raw_payload")
       .eq("season_id", seasonRow.id)
       .eq("role_applied", input.role)
       .ilike("email_primary", fallbackLookupPattern)
@@ -367,7 +368,14 @@ export async function submitPilotApplication(
   }
   // Escaping is necessary but not sufficient: only exact canonical equality
   // is identity. This re-filter is the final linkage/duplicate decision.
-  if ((duplicateCandidates ?? []).some((candidate) => emailsEqual(candidate.email_primary, emailPrimary))) {
+  const supplementary = input.supplementary === true;
+  if (
+    (duplicateCandidates ?? []).some(
+      (candidate) =>
+        emailsEqual(candidate.email_primary, emailPrimary) &&
+        countsAsSameSeasonDuplicate(candidate.raw_payload, supplementary)
+    )
+  ) {
     return {
       ok: false,
       code: "duplicate",
@@ -685,8 +693,10 @@ export async function submitPilotApplication(
         log("mentee student id duplicate scan limit exceeded", { limit: STUDENT_ID_SCAN_LIMIT });
         return { ok: false, code: "db", message: SAFE_ERROR };
       }
-      const trueStudentIdDups = (studentIdDupRows ?? []).filter((row) =>
-        studentIdsEqual(row?.raw_payload?.mssv, submittedStudentId)
+      const trueStudentIdDups = (studentIdDupRows ?? []).filter(
+        (row) =>
+          studentIdsEqual(row?.raw_payload?.mssv, submittedStudentId) &&
+          countsAsSameSeasonDuplicate(row?.raw_payload, input.supplementary === true)
       );
       if (trueStudentIdDups.length > IDENTITY_LOOKUP_MAX_CANDIDATES) {
         log("mentee student id duplicate check limit exceeded", { limit: IDENTITY_LOOKUP_MAX_CANDIDATES });

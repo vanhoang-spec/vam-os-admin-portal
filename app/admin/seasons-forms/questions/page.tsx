@@ -6,6 +6,7 @@ import { readFormQuestionsForAdmin } from "@/lib/application-form-questions";
 import { BUILTIN_FIELDS } from "@/lib/application-form-catalog";
 import { QuestionEditor } from "./question-editor";
 import { editorRows, optionEditPolicy } from "@/lib/application-form-option-edits-core";
+import { CopyFromMainForm, SyncPanel } from "./supplementary-sync-panel";
 import { WordingEditor, type WordingEditorOptions } from "./wording-editor";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +17,7 @@ export const metadata = {
 
 const TITLE = "Câu hỏi trên form đăng ký";
 
-const ROLE_TITLE = { mentor: "Form mentor", mentee: "Form mentee" } as const;
+const ROLE_TITLE = { mentor: "Form mentor", mentee: "Form mentee", mentee_bo_sung: "Form mentee bổ sung (link /apply/mentee/bo-sung)" } as const;
 
 export default async function ApplicationFormQuestionsPage() {
   // readFormQuestionsForAdmin chạy cổng quyền (admin + full_access) trước khi đọc gì.
@@ -47,6 +48,27 @@ export default async function ApplicationFormQuestionsPage() {
         .
       </p>
       {FORM_QUESTION_ROLES.map((role) => {
+        const sync = result.supplementary;
+        if (role === "mentee_bo_sung" && !(sync.ok && sync.available && sync.initialized)) {
+          return (
+            <Card key={role} className="mb-6" id="form-bo-sung">
+              <h2 className="text-lg font-semibold text-vam-ink">{ROLE_TITLE[role]}</h2>
+              <div className="mt-3">
+                {!sync.ok ? (
+                  <ErrorBox message={sync.message} />
+                ) : !sync.available ? (
+                  <p className="text-sm text-slate-600">
+                    Link bổ sung đang dùng chung câu hỏi với form mentee chính. Tách riêng cần migration
+                    20261217200000 (chưa được chạy).
+                  </p>
+                ) : (
+                  <CopyFromMainForm initialized={false} />
+                )}
+              </div>
+            </Card>
+          );
+        }
+        const pending = sync.ok && sync.available && sync.initialized ? sync.plan : [];
         const questions = result.questions.filter((q) => q.role === role);
         const fields = BUILTIN_FIELDS[role];
         const anchored = (key: string | null) =>
@@ -72,8 +94,22 @@ export default async function ApplicationFormQuestionsPage() {
             </div>
           ));
         return (
-          <Card key={role} className="mb-6">
+          <Card key={role} className="mb-6" id={role === "mentee_bo_sung" ? "form-bo-sung" : undefined}>
             <h2 className="text-lg font-semibold text-vam-ink">{ROLE_TITLE[role]}</h2>
+            {role === "mentee" && pending.length > 0 ? (
+              <p className="mt-2 rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+                Có {pending.length} thay đổi của form này chưa đồng bộ sang form bổ sung —{" "}
+                <a href="#form-bo-sung" className="underline">xem và xác nhận</a>.
+              </p>
+            ) : null}
+            {role === "mentee_bo_sung" ? (
+              <div className="mt-3 grid gap-3">
+                <p className="text-sm text-slate-600">
+                  Form bổ sung sửa độc lập với form chính. Câu khoá vẫn khoá như form chính.
+                </p>
+                <SyncPanel plan={pending} />
+              </div>
+            ) : null}
             <div className="mt-3 grid gap-2">
               {fields.map((field, index) => (
                 <Fragment key={field.key}>
@@ -97,6 +133,7 @@ export default async function ApplicationFormQuestionsPage() {
                   <QuestionEditor role={role} question={null} isFirst isLast />
                 </div>
               </details>
+              {role === "mentee_bo_sung" ? <CopyFromMainForm initialized /> : null}
             </div>
           </Card>
         );

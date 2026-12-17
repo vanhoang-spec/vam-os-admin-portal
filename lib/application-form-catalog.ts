@@ -19,7 +19,7 @@ export type BuiltinField = {
   anchor: boolean;
 };
 
-export const BUILTIN_FIELDS: Readonly<Record<FormQuestionRole, readonly BuiltinField[]>> = {
+const BASE_FIELDS = {
   mentor: [
     { key: "consent_data_storage", section: "1. Đồng ý & quyền riêng tư", label: "Tôi đồng ý cho VAM OS lưu trữ và xử lý dữ liệu cá nhân của tôi cho mục đích chương trình mentoring.", description: "", locked: true, anchor: false },
     { key: "consent_contact_methods", section: "1. Đồng ý & quyền riêng tư", label: "Tôi đồng ý nhận thông tin chương trình qua các kênh sau", description: "", locked: true, anchor: true },
@@ -98,6 +98,12 @@ export const BUILTIN_FIELDS: Readonly<Record<FormQuestionRole, readonly BuiltinF
     { key: "referrer_or_source", section: "8. Sẵn sàng tham gia", label: "Bạn biết đến chương trình qua đâu?", description: "", locked: false, anchor: true },
     { key: "additional_notes", section: "8. Sẵn sàng tham gia", label: "Câu hỏi / ghi chú gửi core team", description: "", locked: false, anchor: true }
   ],
+} satisfies Record<"mentor" | "mentee", readonly BuiltinField[]>;
+
+/** VAM00054 đợt 2: form bổ sung dùng đúng danh mục câu có sẵn (và câu khoá) của form mentee. */
+export const BUILTIN_FIELDS: Readonly<Record<FormQuestionRole, readonly BuiltinField[]>> = {
+  ...BASE_FIELDS,
+  mentee_bo_sung: BASE_FIELDS.mentee
 };
 
 export function findBuiltinField(role: FormQuestionRole, key: string): BuiltinField | undefined {

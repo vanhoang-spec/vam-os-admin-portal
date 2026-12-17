@@ -23,7 +23,9 @@ vi.mock("@/lib/bulk-mail", () => ({
   listBulkRecipients: vi.fn(),
   listEmailBatches: vi.fn(),
   runEmailBatch: vi.fn(),
-  searchCustomListPeople: vi.fn()
+  searchCustomListPeople: vi.fn(),
+  readPeopleForMatching: vi.fn(async () => ({ rows: [], error: null })),
+  anhXaTepDaBat: vi.fn(async () => false)
 }));
 vi.mock("@/lib/email", () => ({ sendTemplatedEmail: vi.fn() }));
 vi.mock("@/lib/ai/uploads", () => ({ readEmailListXlsx: vi.fn() }));
@@ -119,7 +121,10 @@ describe("xem trước", () => {
       invalidCount: 1,
       duplicates: 0,
       overlap: 1,
-      nameless: 1
+      nameless: 1,
+      khopHoSo: 0,
+      canhBao: 0,
+      anhXaTat: null
     });
     expect(state.nameRequired).toBe(false);
     expect(state.label).toBe("Danh sách tùy chỉnh: mentor + 2 email ngoài VAM");

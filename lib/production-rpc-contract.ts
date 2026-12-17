@@ -199,6 +199,9 @@ export const PENDING_PRODUCTION_MIGRATION_RPCS: readonly string[] = [
   // dán Production TRƯỚC khi merge. Code chịu được khi chưa có (status hỏng → khu thử tắt, không lọc).
   "vam_sandbox_status",
   "vam_sandbox_reset",
+  // VAM00057 đợt 2: hỏi đã áp migration nới merge_values của lô custom chưa — migration
+  // 20261217210000_mail_merge_values_tuy_chinh.sql. Chưa áp thì mã tự tắt ánh xạ (lỗi rpc = chưa bật).
+  "email_custom_merge_values_enabled",
   // Khoá lô gửi thư hàng loạt (một lô một lần chạy) — migration 20261120190000_khoa_lo_gui_thu.sql,
   // phải dán Production TRƯỚC khi merge.
   "email_batch_claim_run",
