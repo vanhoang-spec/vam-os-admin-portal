@@ -130,7 +130,7 @@ export const TEMPLATE_SPECS: Record<TemplateKind, TemplateSpec> = {
         required: false,
         emptyAllowed: true,
         sample: "Anh",
-        hint: "Chỉ cho Mentor: nam là 'Anh', nữ là 'Chị'. Mentee, người nhận khác, hoặc mentor chưa ghi giới tính thì để trống và tự bỏ khoảng trắng thừa (\"Kính gửi {{xung_ho}} {{ten_nguoi_nhan}}\" thành \"Kính gửi Nguyễn Văn A\")."
+        hint: "Mentor: nam là 'Anh', nữ là 'Chị' theo hồ sơ. Danh sách tùy chỉnh: lấy thêm từ cột xưng hô của file Excel nếu có. Mentee, người nhận khác, hoặc mentor chưa ghi giới tính thì để trống và tự bỏ khoảng trắng thừa (\"Kính gửi {{xung_ho}} {{ten_nguoi_nhan}}\" thành \"Kính gửi Nguyễn Văn A\")."
       },
       {
         key: "so_recap",
@@ -160,6 +160,48 @@ export const TEMPLATE_SPECS: Record<TemplateKind, TemplateSpec> = {
         multiline: true,
         sample: "Nguyễn Văn B – 2 Recap\nNgày 05/12/2026: https://www.facebook.com/vidu/posts/1\nNgày 10/12/2026: https://www.facebook.com/vidu/posts/2\n\nTrần Thị C – 0 Recap",
         hint: "CHỈ dùng cho thư tổng hợp recap gửi Mentor (trang Gửi email thông báo recap): mỗi mentee đang được mentor hướng dẫn, số recap trong khoảng ngày, ngày đăng và link từng bài."
+      },
+      {
+        key: "gioi_tinh",
+        label: "Giới tính",
+        required: false,
+        sample: "Nữ",
+        hint: "'Nam'/'Nữ' theo hồ sơ VAM; không có trong hồ sơ thì lấy cột giới tính của file Excel (Danh sách tùy chỉnh). Không suy đoán. Thiếu thì thư bị chặn — dùng {{gioi_tinh|}} để trống."
+      },
+      {
+        key: "ten_to_chuc",
+        label: "Tên tổ chức (từ file)",
+        required: false,
+        sample: "Công ty ABC",
+        hint: "Lấy từ cột đã ánh xạ của file Excel ở Danh sách tùy chỉnh (VAM00057). Người không có dữ liệu thì thư bị chặn — đặt giá trị thay thế, ví dụ {{ten_to_chuc|Quý đơn vị}}."
+      },
+      {
+        key: "ten_su_kien",
+        label: "Tên Event (từ file)",
+        required: false,
+        sample: "VAM Career Day",
+        hint: "Lấy từ cột đã ánh xạ của file Excel ở Danh sách tùy chỉnh (VAM00057). Người không có dữ liệu thì thư bị chặn — đặt giá trị thay thế, ví dụ {{ten_su_kien|sự kiện}}."
+      },
+      {
+        key: "cot_them_1",
+        label: "Cột thêm 1 (từ file)",
+        required: false,
+        sample: "Giá trị 1",
+        hint: "Lấy từ cột đã ánh xạ của file Excel ở Danh sách tùy chỉnh (VAM00057). Người không có dữ liệu thì thư bị chặn — đặt giá trị thay thế, ví dụ {{cot_them_1|}}."
+      },
+      {
+        key: "cot_them_2",
+        label: "Cột thêm 2 (từ file)",
+        required: false,
+        sample: "Giá trị 2",
+        hint: "Lấy từ cột đã ánh xạ của file Excel ở Danh sách tùy chỉnh (VAM00057). Người không có dữ liệu thì thư bị chặn — đặt giá trị thay thế, ví dụ {{cot_them_2|}}."
+      },
+      {
+        key: "cot_them_3",
+        label: "Cột thêm 3 (từ file)",
+        required: false,
+        sample: "Giá trị 3",
+        hint: "Lấy từ cột đã ánh xạ của file Excel ở Danh sách tùy chỉnh (VAM00057). Người không có dữ liệu thì thư bị chặn — đặt giá trị thay thế, ví dụ {{cot_them_3|}}."
       }
     ]
   }

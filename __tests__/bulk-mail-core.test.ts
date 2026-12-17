@@ -153,7 +153,7 @@ describe("buildRecipientValues", () => {
     // (VAM00024), nên ô nào trống ở đây là ô quên chỗ lấy dữ liệu.
     const values = buildRecipientValues({
       kind: "general_announcement",
-      recipient: person({ role: "mentor", memberCode: "UEHR0012", gender: "female", recapStats: { count: 1, from: "2026-11-01", to: "2026-11-30" }, mentorRecap: [{ name: "Mentee B", recaps: [{ date: "2026-11-05", url: "https://fb.com/p/1" }] }] }),
+      recipient: person({ role: "mentor", memberCode: "UEHR0012", gender: "female", fileValues: { ten_to_chuc: "ABC", ten_su_kien: "Event", cot_them_1: "1", cot_them_2: "2", cot_them_3: "3" }, recapStats: { count: 1, from: "2026-11-01", to: "2026-11-30" }, mentorRecap: [{ name: "Mentee B", recaps: [{ date: "2026-11-05", url: "https://fb.com/p/1" }] }] }),
       seasonCode: "UEHM-S12"
     });
     for (const placeholder of TEMPLATE_SPECS.general_announcement.placeholders) {
@@ -193,7 +193,7 @@ describe("buildRecipientValues", () => {
       body: spec.placeholders.map((row) => `{{${row.key}}}`).join(" "),
       values: buildRecipientValues({
         kind: "general_announcement",
-        recipient: person({ recapStats: { count: 1, from: "2026-11-01", to: "2026-11-30" }, mentorRecap: [{ name: "Mentee B", recaps: [{ date: "2026-11-05", url: "https://fb.com/p/1" }] }] }),
+        recipient: person({ gender: "male", fileValues: { ten_to_chuc: "ABC", ten_su_kien: "Event", cot_them_1: "1", cot_them_2: "2", cot_them_3: "3" }, recapStats: { count: 1, from: "2026-11-01", to: "2026-11-30" }, mentorRecap: [{ name: "Mentee B", recaps: [{ date: "2026-11-05", url: "https://fb.com/p/1" }] }] }),
         seasonCode: "UEHM-S12"
       })
     });

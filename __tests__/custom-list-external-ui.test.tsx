@@ -173,6 +173,8 @@ describe("file Excel", () => {
       ok: true,
       message: "Đã đọc 2 email từ khach.xlsx.",
       token: "t1",
+      columns: [],
+      mapping: {},
       fileName: "khach.xlsx",
       text: "mot@y.vn\tKhách Một\nhai@y.vn",
       count: 2,

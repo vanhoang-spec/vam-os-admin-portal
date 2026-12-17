@@ -39,6 +39,14 @@ import {
 import { normalizeEmailAddress } from "@/lib/email-core";
 import { DAILY_EMAIL_LIMIT } from "@/lib/email-quota-core";
 import { extractPlaceholders } from "@/lib/email-templates-core";
+import {
+  docAnhXaTuForm,
+  goiYAnhXa,
+  layTruongTuDong,
+  tachTruongKhoiDong,
+  vietTruong,
+  type KetQuaDoiChieu
+} from "@/lib/mail-anh-xa-core";
 
 /** Tên ô form mang danh sách người ngoài (chữ). Cùng một ô ở form xem trước và form gửi. */
 export const EXTERNAL_RECIPIENTS_FIELD = "external_recipients";
@@ -65,7 +73,14 @@ export const EXTERNAL_PROBLEMS_SHOWN = 30;
 /** Chừa bấy nhiêu thư trong hạn mức ngày cho các thư khác của hệ thống — như bộ gửi thư mời. */
 export const BULK_CUSTOM_QUOTA_RESERVE = 80;
 
-export type ExternalEntry = { email: string; name: string };
+export type ExternalEntry = {
+  email: string;
+  name: string;
+  /** Ô điền lấy từ cột đã ánh xạ của file (VAM00057 đợt 2). */
+  fields?: Record<string, string>;
+  /** SĐT đã chuẩn hoá, CHỈ để đối chiếu với Database; không vào thư, không chốt vào lô. */
+  phone?: string;
+};
 
 export type ExternalParse =
   | {
@@ -77,6 +92,10 @@ export type ExternalParse =
       invalidCount: number;
       /** Số địa chỉ lặp lại trong chính danh sách này (chỉ giữ lần đầu). */
       duplicates: number;
+      /** Tiêu đề cột của file (chỉ khi đọc file có dòng tiêu đề), để màn hình cho chọn ánh xạ. */
+      columns?: string[];
+      /** Cột đã dùng cho từng ô (chỉ số trong `columns`). */
+      mapping?: Record<string, number>;
     }
   | { ok: false; message: string };
 
@@ -164,7 +183,13 @@ function problem(into: Collector, text: string, invalid: boolean) {
   if (into.problems.length < EXTERNAL_PROBLEMS_SHOWN) into.problems.push(text);
 }
 
-function accept(into: Collector, where: string, email: string, rawName: string) {
+function accept(
+  into: Collector,
+  where: string,
+  email: string,
+  rawName: string,
+  extra: { fields: Record<string, string>; phone: string } = { fields: {}, phone: "" }
+) {
   const cleaned = cleanExternalName(rawName);
   if (cleaned.dropped) problem(into, `${where}: bỏ tên “${clip(rawName)}” vì có đường link hoặc ký tự lạ — ${email} sẽ nhận thư không kèm tên`, false);
   const existing = into.entries.get(email);
@@ -172,9 +197,18 @@ function accept(into: Collector, where: string, email: string, rawName: string) 
     into.duplicates += 1;
     // Lần sau có tên mà lần đầu không có thì giữ tên — cùng một người, thêm thông tin chứ không đổi người.
     if (!existing.name && cleaned.name) existing.name = cleaned.name;
+    for (const [key, value] of Object.entries(extra.fields)) {
+      if (!existing.fields?.[key]) existing.fields = { ...(existing.fields ?? {}), [key]: value };
+    }
+    if (!existing.phone && extra.phone) existing.phone = extra.phone;
     return;
   }
-  into.entries.set(email, { email, name: cleaned.name });
+  into.entries.set(email, {
+    email,
+    name: cleaned.name,
+    ...(Object.keys(extra.fields).length ? { fields: { ...extra.fields } } : {}),
+    ...(extra.phone ? { phone: extra.phone } : {})
+  });
 }
 
 function finish(into: Collector): ExternalParse {
@@ -207,8 +241,10 @@ export function parseExternalRecipientText(value: unknown): ExternalParse {
   }
 
   const into = collector();
-  lines.forEach((line, index) => {
-    const content = line.trim();
+  lines.forEach((rawLine, index) => {
+    // Phần `#ô=giá trị` (cột Excel đã ánh xạ, VAM00057 đợt 2) tách ra trước; phần còn lại đọc như cũ.
+    const split = tachTruongKhoiDong(rawLine);
+    const content = split.line.trim();
     if (!content) return;
     const where = `Dòng ${index + 1}`;
     const tokens = (content.match(EMAIL_TOKEN) ?? []).filter((token) => token.replace(/^mailto:/i, "") !== "@");
@@ -223,7 +259,7 @@ export function parseExternalRecipientText(value: unknown): ExternalParse {
         problem(into, `${where}: “${clip(token)}” không phải email hợp lệ`, true);
         continue;
       }
-      accept(into, where, email, name);
+      accept(into, where, email, name, tokens.length === 1 ? split : undefined);
     }
   });
   return finish(into);
@@ -245,7 +281,10 @@ const foldHeader = (value: string) => foldPersonName(value.replace(/[-_.:*]+/g, 
  *   là tên — có thể là số điện thoại, MSSV).
  * Lỗi báo theo SỐ DÒNG EXCEL, để người dùng mở file ra sửa đúng chỗ.
  */
-export function parseExternalRecipientTable(table: unknown): ExternalParse {
+export function parseExternalRecipientTable(
+  table: unknown,
+  form?: { get(name: string): unknown }
+): ExternalParse {
   const rows = String(table ?? "")
     .split("\n")
     .map((line) => {
@@ -265,6 +304,13 @@ export function parseExternalRecipientTable(table: unknown): ExternalParse {
     }
   }
   const data = emailColumn >= 0 ? rows.slice(1) : rows;
+  // Ánh xạ cột → ô điền (VAM00057 đợt 2): chỉ khi file có dòng tiêu đề. Người bấm đã chọn thì theo
+  // lựa chọn đó; chưa thì gợi ý theo tên cột.
+  const columns = emailColumn >= 0 ? rows[0].cells : [];
+  const mapping =
+    emailColumn >= 0
+      ? (form ? docAnhXaTuForm(form, columns.length, [emailColumn, nameColumn]) : null) ?? goiYAnhXa(columns, [emailColumn, nameColumn])
+      : {};
   if (data.length > EXTERNAL_FILE_MAX_ROWS) {
     return { ok: false, message: `File có ${data.length} dòng dữ liệu — tối đa ${EXTERNAL_FILE_MAX_ROWS} dòng một file.` };
   }
@@ -287,14 +333,21 @@ export function parseExternalRecipientTable(table: unknown): ExternalParse {
       problem(into, `${where}: “${clip(cell)}” không phải email hợp lệ`, true);
       continue;
     }
-    accept(into, where, email, nameColumn >= 0 ? row.cells[nameColumn] ?? "" : "");
+    accept(into, where, email, nameColumn >= 0 ? row.cells[nameColumn] ?? "" : "", layTruongTuDong(row.cells, mapping));
   }
-  return finish(into);
+  const done = finish(into);
+  return done.ok && emailColumn >= 0 ? { ...done, columns, mapping } : done;
 }
 
 /** Viết danh sách đã đọc thành chữ của ô "Email ngoài VAM": mỗi dòng `email<TAB>Họ tên`. */
 export function externalEntriesToText(entries: ExternalEntry[]): string {
-  return entries.map((entry) => (entry.name ? `${entry.email}\t${entry.name}` : entry.email)).join("\n");
+  return entries
+    .map((entry) => {
+      const tail = vietTruong(entry.fields, entry.phone);
+      if (entry.name) return `${entry.email}\t${entry.name}${tail}`;
+      return tail ? `${entry.email}${tail}` : entry.email;
+    })
+    .join("\n");
 }
 
 export function isExternalRecipient(row: Pick<BulkRecipient, "relationTable">): boolean {
@@ -311,7 +364,13 @@ export function isExternalRecipient(row: Pick<BulkRecipient, "relationTable">): 
  */
 export function appendExternalRecipients(
   vam: RecipientPartition,
-  entries: ExternalEntry[]
+  entries: ExternalEntry[],
+  options: {
+    /** Kết quả đối chiếu với Database theo email người ngoài (VAM00057 đợt 2). */
+    doiChieu?: Map<string, KetQuaDoiChieu>;
+    /** false khi chưa áp migration nới `merge_values`: bỏ ô từ file và dữ liệu hồ sơ, gửi như trước. */
+    anhXa?: boolean;
+  } = {}
 ): { partition: RecipientPartition; overlap: number; added: number } {
   const taken = new Set(vam.sendable.map((row) => row.email));
   const externals: BulkRecipient[] = [];
@@ -322,7 +381,22 @@ export function appendExternalRecipients(
       continue;
     }
     taken.add(entry.email);
-    externals.push({ personId: "", fullName: entry.name, email: entry.email, role: "external", relationTable: "external" });
+    const ketQua = options.doiChieu?.get(entry.email) ?? null;
+    const row: BulkRecipient = { personId: "", fullName: entry.name, email: entry.email, role: "external", relationTable: "external" };
+    // Chỉ cảnh báo mới gắn vào dòng (để hiện); khớp / không có thì dòng giữ đúng dạng cũ.
+    if (ketQua?.trangThai === "canh_bao") row.doiChieu = { trangThai: ketQua.trangThai, lyDo: ketQua.lyDo };
+    if (options.anhXa) {
+      if (entry.fields && Object.keys(entry.fields).length) row.fileValues = { ...entry.fields };
+      // Khớp chắc: ưu tiên dữ liệu hồ sơ (tên, mã, giới tính). Cảnh báo / không có: chỉ dữ liệu file.
+      const hoSo = ketQua?.trangThai === "khop" ? ketQua.hoSo : null;
+      if (hoSo) {
+        row.hoSoId = hoSo.id;
+        if (hoSo.fullName.trim()) row.fullName = hoSo.fullName.trim();
+        if (hoSo.memberCode?.trim()) row.memberCode = hoSo.memberCode.trim();
+        if (hoSo.gender?.trim()) row.gender = hoSo.gender.trim();
+      }
+    }
+    externals.push(row);
   }
   return { partition: { sendable: [...vam.sendable, ...externals], unreachable: vam.unreachable }, overlap, added: externals.length };
 }

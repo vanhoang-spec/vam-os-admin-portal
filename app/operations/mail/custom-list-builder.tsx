@@ -30,6 +30,7 @@ import {
   startCustomBulkSendAction
 } from "@/app/actions/bulk-mail";
 import { ExternalEmailFileForm } from "./external-email-file";
+import { KiemTruocThu } from "./kiem-truoc-thu";
 import { MailAttachmentsField, type MailAttachment } from "./mail-attachments";
 
 function Button({ label, busyLabel, disabled, quiet }: { label: string; busyLabel: string; disabled?: boolean; quiet?: boolean }) {
@@ -330,7 +331,11 @@ export function CustomListBuilder({
           Hoặc tải file Excel (.xlsx, tối đa 2MB): sheet đầu, dòng đầu là tiêu đề có cột “Email” (và “Họ tên” nếu có). Không có
           tiêu đề thì mỗi dòng lấy ô đầu tiên có dấu @, tên để trống.
         </p>
-        <ExternalEmailFileForm action={fileAction} />
+        <ExternalEmailFileForm
+          action={fileAction}
+          columns={fileState.ok ? fileState.columns : []}
+          mapping={fileState.ok ? fileState.mapping : {}}
+        />
         {fileState.message && (!fileState.ok || fileActive) ? <Message ok={fileState.ok} text={fileState.message} /> : null}
         {fileActive ? (
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700" data-testid="external-file-summary">
@@ -414,11 +419,22 @@ export function CustomListBuilder({
                           <span className={previewState.nameRequired ? "font-medium text-red-700" : "text-slate-500"}>(chưa có tên)</span>
                         ) : null)}
                     </td>
-                    <td className="px-2 py-1">{row.email}</td>
+                    <td className="px-2 py-1">
+                      {row.email}
+                      {row.tuFile?.length ? <div className="text-xs text-slate-500">{row.tuFile.join(" · ")}</div> : null}
+                      {row.canhBao ? (
+                        <div className="text-xs text-amber-800" data-testid="custom-row-canh-bao">
+                          ⚠ {row.canhBao}
+                        </div>
+                      ) : null}
+                    </td>
                     <td className="px-2 py-1">
                       {row.roleWord}
                       {row.external ? (
                         <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900">ngoài VAM</span>
+                      ) : null}
+                      {row.khopHoSo ? (
+                        <span className="ml-1 rounded bg-vam-mint px-1.5 py-0.5 text-xs font-medium text-vam-ink">khớp hồ sơ</span>
                       ) : null}
                     </td>
                   </tr>
@@ -426,6 +442,24 @@ export function CustomListBuilder({
               </tbody>
             </table>
           </div>
+
+          {templateId && included.length ? (
+            <KiemTruocThu
+              templateId={templateId}
+              audience="custom"
+              eventId=""
+              coversSeries={false}
+              month=""
+              extra={
+                <>
+                  <SpecFields spec={spec} signature={signature} externalText={externalText} />
+                  {included.map((row) => (
+                    <input key={row.key} type="hidden" name="recipient_key" value={row.key} />
+                  ))}
+                </>
+              }
+            />
+          ) : null}
 
           <form action={sendAction} className="flex flex-col gap-3 border-t border-vam-line pt-3" data-testid="custom-send-form">
             <input type="hidden" name="template_id" value={templateId} />
@@ -513,6 +547,9 @@ function ExternalSummary({ preview }: { preview: typeof initialCustomListPreview
   if (!external) return null;
   const notes: string[] = [`${external.count} email ngoài VAM (không có hồ sơ, vai trò “khách mời”, không có mã thành viên).`];
   if (external.overlap) notes.push(`${external.overlap} email ngoài đã có trong danh sách lấy từ VAM — gửi theo hồ sơ VAM, một lá.`);
+  if (external.khopHoSo) notes.push(`${external.khopHoSo} người khớp chắc một hồ sơ VAM theo email — dùng họ tên, mã, giới tính trong hồ sơ.`);
+  if (external.canhBao) notes.push(`${external.canhBao} người cần kiểm: trùng / không khớp / chưa đủ căn cứ (xem dòng ⚠ trong bảng) — KHÔNG tự liên kết, dùng dữ liệu file.`);
+  if (external.anhXaTat) notes.push(external.anhXaTat);
   if (external.duplicates) notes.push(`${external.duplicates} email nhập lặp lại — chỉ gửi một lá.`);
   if (external.nameless) {
     notes.push(
