@@ -8,12 +8,13 @@
 -- không có chuyện sửa nửa vời khi hàm trên DB đã khác lúc soạn.
 --
 -- Đã lọc: get_operations_dashboard_data, get_founder_intelligence_dashboard,
---         vam104_offline_dashboard, vam118_offline_board.
+--         vam104_offline_dashboard, vam118_offline_board, vam123_round2_available,
+--         vam084/vam110 *_recruitment_eligible_admins, *_list_recruitment_participants.
+-- vam104_match_capacity_guard để nguyên (đếm theo từng mentor; match thử chỉ thuộc mentor thử).
 -- Không sửa (xem PR): v_season_latest_closed_month (season_monthly_kpis là bảng số chốt tay, không có
 --   hàm/cron nào ghi), hàm ghi / trigger / kiểm tra theo id (vam071_*, vam084_grant/revoke, vam092, vam097,
 --   vam098/099/101/102/105/107, vam104_save/match_capacity_guard, vam113, vam116, vam117, vam119, vam121,
---   vam123_round2_available, vam_custom_form_*, ...), danh sách admin tuyển chọn (vam084/vam110 *_eligible_admins,
---   *_list_recruitment_participants: people chỉ dùng để lấy tên theo email admin).
+--   vam_custom_form_*, ...).
 
 do $mig$
 begin
@@ -112,6 +113,50 @@ begin
 end
 $mig$;
 
+-- 5. Vòng 2: mentor thử / match thử / người thử không xuất hiện, không ảnh hưởng danh sách người thật
+do $mig$
+declare d text := pg_get_functiondef('public.vam123_round2_available(uuid)'::regprocedure);
+begin
+  if d like '%is_sandbox%' then raise notice 'vam123_round2_available đã lọc, bỏ qua'; return; end if;
+  d := pg_temp.vam058_patch(d, 'if l.id is null or l.revoked_at is not null then return ''{}''::uuid[]; end if;',
+    'if l.id is null or l.revoked_at is not null then return ''{}''::uuid[]; end if;
+  if exists (select 1 from public.people px where px.id = l.mentor_person_id and px.is_sandbox) then return ''{}''::uuid[]; end if;', 1);
+  d := pg_temp.vam058_patch(d, 'in (''withdrawn'', ''opted_out'')) then',
+                               'in (''withdrawn'', ''opted_out'') and not m.is_sandbox) then', 1);
+  d := pg_temp.vam058_patch(d, 'and m.mentee_person_id = a.person_id and m.status::text = ''active'')',
+                               'and m.mentee_person_id = a.person_id and m.status::text = ''active'' and not m.is_sandbox)', 1);
+  d := pg_temp.vam058_patch(d, 'ms.status::text in (''withdrawn'', ''opted_out''));',
+    'ms.status::text in (''withdrawn'', ''opted_out'') and not ms.is_sandbox)
+     and not exists (select 1 from public.people px where px.id = a.person_id and px.is_sandbox);', 1);
+  execute d;
+end
+$mig$;
+
+-- 6. Danh sách admin tuyển chọn: không nối tới people thử khi tra tên / quyền theo email
+do $mig$
+declare
+  f text;
+  d text;
+begin
+  foreach f in array array['public.vam084_recruitment_eligible_admins(uuid,text)',
+                           'public.vam110_recruitment_eligible_admins(uuid,text,text)'] loop
+    d := pg_get_functiondef(f::regprocedure);
+    if d like '%is_sandbox%' then raise notice '% đã lọc, bỏ qua', f; continue; end if;
+    d := pg_temp.vam058_patch(d, 'lower(btrim(p.email_primary)) = lower(btrim(au.email))',
+                                 'lower(btrim(p.email_primary)) = lower(btrim(au.email)) and not p.is_sandbox', 1);
+    execute d;
+  end loop;
+  foreach f in array array['public.vam084_list_recruitment_participants(uuid,text)',
+                           'public.vam110_list_recruitment_participants(uuid,text,text)'] loop
+    d := pg_get_functiondef(f::regprocedure);
+    if d like '%is_sandbox%' then raise notice '% đã lọc, bỏ qua', f; continue; end if;
+    d := pg_temp.vam058_patch(d, 'where lower(btrim(pp.email_primary)) = lower(btrim(au.email))',
+                                 'where lower(btrim(pp.email_primary)) = lower(btrim(au.email)) and not pp.is_sandbox', 1);
+    execute d;
+  end loop;
+end
+$mig$;
+
 -- selfcheck
 do $mig$
 declare r record;
@@ -121,7 +166,9 @@ begin
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public'
        and p.proname in ('get_operations_dashboard_data', 'get_founder_intelligence_dashboard',
-                         'vam104_offline_dashboard', 'vam118_offline_board')
+                         'vam104_offline_dashboard', 'vam118_offline_board', 'vam123_round2_available',
+                         'vam084_recruitment_eligible_admins', 'vam110_recruitment_eligible_admins',
+                         'vam084_list_recruitment_participants', 'vam110_list_recruitment_participants')
   loop
     if r.prosrc not like '%is_sandbox%' then
       raise exception 'SELFCHECK: % chưa lọc is_sandbox', r.f;
