@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { createClient, type User } from "@supabase/supabase-js";
 import { supabaseAnonKey, supabaseUrl } from "@/lib/supabase";
+import { vamServerFetch } from "@/lib/sandbox-fetch";
 import { getSupabaseServiceRoleClient, getSupabaseServiceRoleEnvStatus } from "@/lib/supabase-server";
 import { AUTH_ACCESS_COOKIE, AUTH_REFRESH_COOKIE, type CurrentAdminUser } from "@/lib/auth-constants";
 
@@ -29,7 +30,7 @@ function authClient(accessToken?: string) {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
       headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-      fetch: (input, init) => fetch(input, { ...init, cache: "no-store" })
+      fetch: vamServerFetch
     }
   });
 }
