@@ -16,6 +16,11 @@ import {
   resolveActiveAdminViaTrustedServer,
   SERVICE_ROLE_ENV_NAME
 } from "@/lib/middleware-admin-lookup";
+import {
+  MENTOR_PREVIEW_BLOCKED_MESSAGE,
+  MENTOR_PREVIEW_COOKIE,
+  isMentorPreviewBlockedWrite
+} from "@/lib/mentor-preview-core";
 
 /**
  * Snapshot of the env vars the trusted lookup needs.
@@ -220,6 +225,29 @@ function isMentoringIssuePublicPath(pathname: string): boolean {
 }
 
 export async function middleware(request: NextRequest) {
+  // "Xem như Mentor" (VAM00058) — CHẶN GHI Ở MỘT CHỖ, trước mọi nhánh khác.
+  // Server action là POST, API ghi là POST/PUT/PATCH/DELETE: khi cookie xem thử
+  // có mặt, tất cả bị trả 403 ở đây (trừ đường thoát), nên chức năng Mentor làm
+  // sau này tự được chặn. Chỉ nhìn SỰ CÓ MẶT của cookie: cookie hỏng/hết hạn vẫn
+  // chặn (fail-closed); quyền xem kiểm riêng ở lib/mentor-preview.ts.
+  const hasMentorPreviewCookie = request.cookies.has(MENTOR_PREVIEW_COOKIE);
+  if (
+    isMentorPreviewBlockedWrite({
+      hasPreviewCookie: hasMentorPreviewCookie,
+      method: request.method,
+      pathname: request.nextUrl.pathname
+    })
+  ) {
+    return new NextResponse(JSON.stringify({ error: MENTOR_PREVIEW_BLOCKED_MESSAGE }), {
+      status: 403,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "x-vam-mentor-preview-blocked": "1",
+        "cache-control": "no-store"
+      }
+    });
+  }
+
   if (
     request.nextUrl.pathname.startsWith("/register/") ||
     request.nextUrl.pathname.startsWith("/checkin/") ||
@@ -327,7 +355,18 @@ export async function middleware(request: NextRequest) {
   // gate is not re-checked. This is intentional — real auth is
   // strictly stronger than the shared MVP password.
   const session = await resolveSession(request);
-  if (session.kind === "admin") return session.response;
+  if (session.kind === "admin") {
+    // Admin đang xem như Mentor: đường participant dùng khung của mentor. Dấu
+    // vẫn đặt từ đường dẫn + cookie; trang tự kiểm lại quyền và chữ ký.
+    if (hasMentorPreviewCookie && isParticipantPath(request.nextUrl.pathname)) {
+      const requestHeaders = new Headers(request.headers);
+      requestHeaders.set("x-vam-participant-route", "1");
+      const response = NextResponse.next({ request: { headers: requestHeaders } });
+      for (const cookie of session.response.cookies.getAll()) response.cookies.set(cookie);
+      return response;
+    }
+    return session.response;
+  }
 
   if (session.kind === "signed_in") {
     // Đăng nhập thật, nhưng không phải nhân sự ban tổ chức. Chỉ vào được

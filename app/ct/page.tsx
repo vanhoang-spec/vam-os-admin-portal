@@ -4,6 +4,7 @@ import { getCurrentSupabaseAuthUser, hasAnyAdminUserRow } from "@/lib/admin-auth
 import { resolveParticipantIdentity } from "@/lib/participant-auth";
 import { getParticipantHome, participantRoleLabel } from "@/lib/participant-home";
 import { getPersonDisplayName } from "@/lib/participant-person";
+import { getActiveMentorPreview } from "@/lib/mentor-preview";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,12 @@ export const dynamic = "force-dynamic";
  * liệu vào ngày ai đó đổi cấu hình đường dẫn.
  */
 export default async function ParticipantHomePage() {
+  // Admin đang "Xem như Mentor" (VAM00058): dùng đúng người mentor đã chọn, đã
+  // kiểm quyền admin + chữ ký cookie ở getActiveMentorPreview. Không gọi
+  // resolveParticipantIdentity cho admin — hàm đó có thể ghi mối nối.
+  const preview = await getActiveMentorPreview();
+  if (preview) return <ParticipantHomeView personId={preview.personId} />;
+
   const authUser = await getCurrentSupabaseAuthUser();
   if (!authUser?.id) redirect("/login");
 
@@ -74,9 +81,13 @@ export default async function ParticipantHomePage() {
     );
   }
 
+  return <ParticipantHomeView personId={identity.personId} />;
+}
+
+async function ParticipantHomeView({ personId }: { personId: string }) {
   const [home, displayName] = await Promise.all([
-    getParticipantHome(identity.personId),
-    getPersonDisplayName(identity.personId)
+    getParticipantHome(personId),
+    getPersonDisplayName(personId)
   ]);
 
   if (home.error) {
