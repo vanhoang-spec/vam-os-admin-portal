@@ -20,6 +20,24 @@ alter table public.sandbox_testers enable row level security;
 revoke all on public.sandbox_testers from anon, authenticated;
 select public.vam_sandbox_attach('public.sandbox_testers', false);
 
+-- Hồ sơ mentor THỬ không được lấy mã thành viên thật (nhảy bộ đếm nhóm R). Giữ nguyên chữ ký,
+-- quyền và hành vi với dòng thật (bản gốc: 20261101200000_ma_thanh_vien_ueh.sql).
+create or replace function public.vam124_mentor_profile_member_code()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.is_sandbox then
+    return new;
+  end if;
+  perform public.vam124_auto_member_code(new.person_id, 'R');
+  return new;
+end;
+$$;
+revoke all on function public.vam124_mentor_profile_member_code() from public, anon, authenticated, service_role;
+
 create or replace function public.vam_sandbox_seed()
 returns uuid
 language plpgsql
@@ -45,6 +63,13 @@ begin
     insert into public.people (full_name, email_primary, is_sandbox)
     values ('Mentor Thử (khu thử)', 'mentor.thu@khu-thu.invalid', true)
     returning id into v_mentor;
+  end if;
+
+  -- Trigger vam104_match_capacity_guard (mùa UEHM-S12) đòi đúng 1 mentor_profiles cho mentor của
+  -- cặp active, sức chứa capacity_target: tạo hồ sơ thử trước khi ghép 3 cặp.
+  if not exists (select 1 from public.mentor_profiles mp where mp.person_id = v_mentor) then
+    insert into public.mentor_profiles (person_id, capacity_target, admin_notes, is_sandbox)
+    values (v_mentor, 3, 'Khu thử VAM00058', true);
   end if;
 
   insert into public.person_season_memberships (person_id, program_id, season_id, role, status, source, notes, is_sandbox)
