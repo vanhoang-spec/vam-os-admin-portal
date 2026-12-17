@@ -658,6 +658,11 @@ export function canRunAiExecutiveReport(role?: string | null) {
  * Can open /ai/status, which says whether the DeepSeek and Tavily keys are set.
  * It never shows a key, but which paid integrations exist is an admin concern.
  */
+/** VAM00053: phân tích nhu cầu mentee bằng AI — chỉ Admin (đọc hồ sơ mọi mùa, tốn phí). */
+export function canRunAiMenteeNeeds(role?: string | null) {
+  return ["super_admin", "admin"].includes(role || "");
+}
+
 export function canViewAiStatus(role?: string | null) {
   return ["super_admin", "admin"].includes(role || "");
 }

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/ui";
 import { getCurrentAdminUser } from "@/lib/admin-auth";
 import { AI_PRIVACY_NOTICE, evaluateAiConfig } from "@/lib/ai/ai-core";
-import { canRunAiExecutiveReport, canUseAiTools, canViewAiStatus } from "@/lib/permissions";
+import { canRunAiExecutiveReport, canRunAiMenteeNeeds, canUseAiTools, canViewAiStatus } from "@/lib/permissions";
 import { resolveSeasonContext } from "@/lib/season-context";
 import { seasonLabel } from "@/lib/season-labels";
 import { BrainstormTool, CanvaBriefTool, ContentTool, DocumentTool, ExecutiveReportTool, TrendTool } from "./ai-tools";
@@ -45,6 +45,11 @@ export default async function AiToolsPage() {
         {canViewAiStatus(adminUser.role) ? (
           <Link href="/ai/status" className="-mt-4 inline-block text-sm font-medium text-vam-green hover:underline">
             Trạng thái kết nối DeepSeek và Tavily
+          </Link>
+        ) : null}
+        {canRunAiMenteeNeeds(adminUser.role) ? (
+          <Link href="/ai/nhu-cau-mentee" className="ml-4 -mt-4 inline-block text-sm font-medium text-vam-green hover:underline">
+            Phân tích nhu cầu mentee
           </Link>
         ) : null}
       </div>
