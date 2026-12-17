@@ -2,6 +2,7 @@ import {
   MAX_BODY_LENGTH,
   MAX_SUBJECT_LENGTH,
   extractPlaceholders,
+  fallbackKeys,
   placeholderToken
 } from "@/lib/email-templates-core";
 
@@ -658,6 +659,15 @@ export function validateAutomationContent(input: {
       ok: false,
       message:
         "Thư chỉ nhận văn bản thuần, không nhận thẻ HTML (dấu < và >). Phần định dạng do hệ thống tự dựng."
+    };
+  }
+
+  // Giá trị thay thế `{{ô|…}}` (VAM00057) chỉ dành cho thư hàng loạt; thư tự động điền theo dòng
+  // bằng luật riêng, nên chặn ở đây thay vì để `{{ô|…}}` lọt nguyên vào hộp thư.
+  if (fallbackKeys(`${subject}\n${body}`).length) {
+    return {
+      ok: false,
+      message: "Thư tự động chưa hỗ trợ giá trị thay thế dạng {{ô|…}}. Vui lòng dùng ô thường, ví dụ {{ten_nguoi_nhan}}."
     };
   }
 

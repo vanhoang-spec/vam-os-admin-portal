@@ -23,6 +23,7 @@ import {
 } from "@/app/actions/bulk-mail";
 import type { RecapMonthOption } from "@/lib/bulk-mail-recap-core";
 import { CustomListBuilder } from "./custom-list-builder";
+import { KiemTruocThu } from "./kiem-truoc-thu";
 import { GuiTiepControls } from "./gui-tiep-toi-het";
 import { MailAttachmentPicker, MailAttachmentsField, type MailAttachment } from "./mail-attachments";
 
@@ -425,6 +426,16 @@ export function SendPanel({
           eventOptions={eventOptions}
           attachments={attachments}
           attachmentsBusy={uploading}
+        />
+      ) : null}
+
+      {audience !== "custom" && templateId ? (
+        <KiemTruocThu
+          templateId={templateId}
+          audience={audience}
+          eventId={audience === "event" && selectedEvent ? selectedEvent.id : ""}
+          coversSeries={useSeries}
+          month={audience === "mentee_no_recap_month" && selectedMonth ? selectedMonth.month : ""}
         />
       ) : null}
 

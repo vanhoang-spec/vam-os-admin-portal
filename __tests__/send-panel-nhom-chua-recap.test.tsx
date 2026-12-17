@@ -8,6 +8,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/app/actions/mail-kiem-truoc", () => ({ kiemTruocThuAction: vi.fn() }));
 vi.mock("@/app/actions/bulk-mail", () => ({
   sendTestEmailAction: vi.fn(),
   startBulkSendAction: vi.fn(),
