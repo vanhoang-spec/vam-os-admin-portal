@@ -15,7 +15,10 @@ import {
   canToggleApplicationForm,
   canViewApplicationFormControls
 } from "@/lib/permissions";
-import { canOperateSeason, getAdminScopeContext } from "@/lib/program-scope";
+import { canOperateSeason, getAdminScopeContext, getScopeLevelForSeason } from "@/lib/program-scope";
+import { readSupplementaryMenteeState } from "@/lib/supplementary-intake";
+import { canToggleSupplementaryForm } from "@/lib/supplementary-intake-core";
+import { SupplementaryCard } from "./supplementary-card";
 import { FormControlCard, type RoleControlView } from "./form-control-card";
 import { FormControlAuditTable } from "./audit-table";
 import { readApplicationFormAudit } from "@/lib/application-form-audit";
@@ -93,6 +96,11 @@ export default async function SeasonsFormsPage() {
   }));
 
   const audit = await readApplicationFormAudit();
+  const supplementary = await readSupplementaryMenteeState();
+  const canToggleSupplementary = canToggleSupplementaryForm(
+    admin.role,
+    await getScopeLevelForSeason(ctx, controls.mentee.seasonId)
+  );
 
   return (
     <>
@@ -127,6 +135,18 @@ export default async function SeasonsFormsPage() {
             UEHM-S12, mới có thể thay đổi trạng thái form.
           </p>
         ) : null}
+      </Card>
+
+      <Card className="mt-6">
+        <h2 className="text-lg font-semibold text-vam-ink">Link đăng ký mentee bổ sung</h2>
+        <div className="mt-2">
+          <SupplementaryCard
+            state={supplementary.state}
+            updatedAt={supplementary.updatedAt}
+            updatedByName={supplementary.updatedByName}
+            canToggle={canToggleSupplementary && supplementary.ok}
+          />
+        </div>
       </Card>
 
       {canEditApplicationFormTexts(admin.role) ? (

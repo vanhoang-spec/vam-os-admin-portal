@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { collectCustomAnswers, CUSTOM_ANSWERS_PAYLOAD_KEY, type FormQuestionRole } from "@/lib/application-form-questions-core";
 import { getActiveFormQuestions } from "@/lib/application-form-questions-read";
 import { evaluateApplyGate } from "@/lib/apply-gate";
+import { isSupplementaryMenteeOpen } from "@/lib/supplementary-intake";
+import { INTAKE_CHANNEL_PAYLOAD_KEY, SUPPLEMENTARY_INTAKE_CHANNEL } from "@/lib/supplementary-intake-core";
 import {
   submitPilotApplication,
   type ApplicationRole,
@@ -436,10 +438,36 @@ export async function submitMenteeApplicationAction(
   _previous: ApplyActionState,
   formData: FormData
 ): Promise<ApplyActionState> {
+  return submitMentee(formData, false);
+}
+
+/**
+ * VAM00054 đợt 1: link đăng ký bổ sung. Cùng câu hỏi, cùng luồng ghi, cùng mọi
+ * kiểm tra chặn trùng / chặn người đã từng là mentee; chỉ khác cổng mở và nhãn
+ * nguồn trong raw_payload.
+ */
+export async function submitSupplementaryMenteeApplicationAction(
+  _previous: ApplyActionState,
+  formData: FormData
+): Promise<ApplyActionState> {
+  return submitMentee(formData, true);
+}
+
+async function submitMentee(formData: FormData, supplementary: boolean): Promise<ApplyActionState> {
   try {
-    const token = applyToken(formData);
-    const refused = await gateRefusal("mentee", token);
-    if (refused) return refused;
+    // Link bổ sung không dùng mã pilot: chỉ công tắc bổ sung quyết định.
+    const token = supplementary ? null : applyToken(formData);
+    if (supplementary) {
+      if (!(await isSupplementaryMenteeOpen())) {
+        return {
+          ok: false,
+          message: "Đơn đăng ký cho vai trò này hiện chưa được mở. Vui lòng chờ thông báo chính thức."
+        };
+      }
+    } else {
+      const refused = await gateRefusal("mentee", token);
+      if (refused) return refused;
+    }
 
     // Top-level columns
     const fullName = formText(formData, "full_name");
@@ -602,9 +630,11 @@ export async function submitMenteeApplicationAction(
     if (!commitmentValidation.ok) return commitmentValidation;
 
     const acceptedAt = new Date().toISOString();
+    if (supplementary) rawPayload[INTAKE_CHANNEL_PAYLOAD_KEY] = SUPPLEMENTARY_INTAKE_CHANNEL;
 
     const result = await submitPilotApplication({
       role: "mentee" as ApplicationRole,
+      ...(supplementary ? { supplementary: true } : {}),
       seasonCode: SEASON_CODE,
       intakeBatchCode: INTAKE_BATCH_CODE,
       applyToken: token,
@@ -645,6 +675,6 @@ export async function submitMenteeApplicationAction(
     // what keeps a rejected submission's answers intact.
     return resultToState(result);
   } catch (err) {
-    return fail("submitMenteeApplicationAction", err);
+    return fail(supplementary ? "submitSupplementaryMenteeApplicationAction" : "submitMenteeApplicationAction", err);
   }
 }

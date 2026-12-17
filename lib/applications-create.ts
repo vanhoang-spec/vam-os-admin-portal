@@ -1,6 +1,7 @@
 import "server-only";
 
 import { evaluateApplyGate } from "@/lib/apply-gate";
+import { isSupplementaryMenteeOpen } from "@/lib/supplementary-intake";
 import { S12_BINDING } from "@/lib/application-form-controls";
 import { emailsEqual, escapeIlikePattern, isValidEmail, normalizeEmail } from "@/lib/identity";
 import { getSupabaseServiceRoleClient, getSupabaseServiceRoleEnvStatus } from "@/lib/supabase-server";
@@ -18,6 +19,11 @@ export type ApplicationSubmissionInput = {
    * evaluate the gate. Never logged, never written to any table.
    */
   applyToken?: string | null;
+  /**
+   * VAM00054: nộp qua link bổ sung. Cổng là công tắc bổ sung (chỉ mentee),
+   * không phải trạng thái form chính. Mọi kiểm tra trùng / chặn mentee cũ giữ nguyên.
+   */
+  supplementary?: boolean;
   fullName: string;
   emailPrimary: string;
   phonePrimary: string;
@@ -236,13 +242,20 @@ export async function submitPilotApplication(
     return { ok: false, code: "validation", message: GATE_CLOSED_MESSAGE };
   }
 
-  const gate = await evaluateApplyGate(input.applyToken, input.role);
-  if (gate.status !== "open") {
-    console.warn("[applications-create] submission refused by gate", {
-      role: input.role,
-      code: gate.code
-    });
-    return { ok: false, code: "validation", message: GATE_CLOSED_MESSAGE };
+  if (input.supplementary) {
+    if (input.role !== "mentee" || !(await isSupplementaryMenteeOpen())) {
+      console.warn("[applications-create] supplementary submission refused by gate", { role: input.role });
+      return { ok: false, code: "validation", message: GATE_CLOSED_MESSAGE };
+    }
+  } else {
+    const gate = await evaluateApplyGate(input.applyToken, input.role);
+    if (gate.status !== "open") {
+      console.warn("[applications-create] submission refused by gate", {
+        role: input.role,
+        code: gate.code
+      });
+      return { ok: false, code: "validation", message: GATE_CLOSED_MESSAGE };
+    }
   }
 
   const IDENTITY_LOOKUP_MAX_CANDIDATES = 25;
