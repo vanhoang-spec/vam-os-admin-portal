@@ -23,15 +23,20 @@ export function SupplementaryCard({
   const next: SupplementaryState = state === "open" ? "closed" : "open";
   const confirmText =
     next === "open"
-      ? "Mở link đăng ký mentee bổ sung? Ai có link đều nộp được (trừ người đã từng là mentee)."
+      ? "Mở link đăng ký mentee bổ sung? Ai có link đều nộp được một lần (trừ người đã từng là mentee)."
       : "Đóng link đăng ký mentee bổ sung?";
 
   return (
     <div>
       <p className="text-sm text-slate-600">
-        Link riêng <code className="font-mono">{SUPPLEMENTARY_MENTEE_PATH}</code>, dùng chung câu hỏi với form mentee
-        chính, mở / đóng độc lập. Chặn người đã từng là mentee (theo cùng luật chặn của form chính); mỗi người nộp
-        một lần trong mùa. Hồ sơ vào chung danh sách hồ sơ mentee, có nhãn “Đợt bổ sung”.
+        Link riêng <code className="font-mono">{SUPPLEMENTARY_MENTEE_PATH}</code>, mở / đóng độc lập. Câu hỏi: dùng
+        chung form mentee chính cho tới khi bấm “Sao từ form chính” ở trang{" "}
+        <a href="/admin/seasons-forms/questions#form-bo-sung" className="text-vam-green underline">
+          Câu hỏi trên form đăng ký
+        </a>
+        ; sau đó form bổ sung sửa độc lập và nhận thay đổi của form chính qua bước đồng bộ có xác nhận. Chặn người đã
+        từng là mentee; mỗi người nộp form bổ sung một lần trong mùa — người đã nộp form chính vẫn nộp được form bổ
+        sung. Hồ sơ vào chung danh sách hồ sơ mentee, có nhãn “Đợt bổ sung”.
       </p>
       <p className="mt-3 text-sm">
         Trạng thái:{" "}

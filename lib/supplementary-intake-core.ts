@@ -41,3 +41,14 @@ export function intakeChannelLabel(rawPayload: unknown): string | null {
   const value = (rawPayload as Record<string, unknown>)[INTAKE_CHANNEL_PAYLOAD_KEY];
   return value === SUPPLEMENTARY_INTAKE_CHANNEL ? "Đợt bổ sung" : null;
 }
+
+/**
+ * VAM00054 đợt 2 — "không chặn chéo": đơn nộp qua link bổ sung chỉ bị coi là TRÙNG cùng mùa
+ * với đơn bổ sung khác (mỗi người nộp form bổ sung một lần). Form chính giữ nguyên hành vi:
+ * mọi đơn cùng mùa đều tính.
+ * Luật chặn người đã từng là mentee (hồ sơ mentee, membership, ghép cặp, đơn đã duyệt) không đổi.
+ */
+export function countsAsSameSeasonDuplicate(existingRawPayload: unknown, submittingSupplementary: boolean): boolean {
+  if (!submittingSupplementary) return true;
+  return intakeChannelLabel(existingRawPayload) !== null;
+}
