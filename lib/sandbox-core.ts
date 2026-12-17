@@ -38,21 +38,25 @@ type Embed = { path: string; table: string };
 /** Tách các bảng nhúng trong tham số select của PostgREST, kèm đường (alias) để đặt bộ lọc. */
 export function parseSelectEmbeds(select: string): Embed[] {
   const out: Embed[] = [];
-  const stack: string[] = [];
+  // Mỗi tầng ngoặc: tên đường + có nằm trong (hoặc là) nhúng spread không.
+  const stack: { name: string; spread: boolean }[] = [];
   let token = "";
   for (const ch of select) {
     if (ch === "(") {
-      // token dạng: [alias:]table[!hint][...]
-      const spread = token.trim().startsWith("...");
-      const raw = token.trim().replace(/^\.\.\./, "");
+      // token dạng: [...][alias:]table[!hint][...]
+      const trimmed = token.trim();
+      const spread = trimmed.startsWith("...");
+      const raw = trimmed.replace(/^\.\.\./, "");
       const colon = raw.indexOf(":");
       const alias = colon >= 0 ? raw.slice(0, colon) : null;
       const rest = colon >= 0 ? raw.slice(colon + 1) : raw;
       const table = rest.split("!")[0].trim();
       const name = (alias ?? table).trim();
-      stack.push(name);
-      // Nhúng dạng "...bảng(...)" trải cột lên cha, không có đường riêng để lọc.
-      if (table && !spread) out.push({ path: stack.join("."), table });
+      const insideSpread = spread || stack.some((level) => level.spread);
+      stack.push({ name, spread: insideSpread });
+      // "...bảng(...)" trải cột lên cha: không có đường riêng, và đường của mọi nhúng con bên
+      // trong cũng không còn đúng (PostgREST trả 400). Không lọc gì từ tầng spread trở xuống.
+      if (table && !insideSpread) out.push({ path: stack.map((level) => level.name).join("."), table });
       token = "";
     } else if (ch === ")") {
       stack.pop();
