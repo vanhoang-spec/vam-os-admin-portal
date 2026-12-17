@@ -69,6 +69,12 @@ export type CustomListPreviewRow = {
   roleWord: string;
   /** Email ngoài VAM (VAM00027): không có hồ sơ, tên lấy từ chữ người bấm đưa vào (có thể trống). */
   external?: boolean;
+  /** Người ngoài khớp chắc một hồ sơ VAM theo email: tên / mã / giới tính lấy từ hồ sơ (VAM00057 đợt 2). */
+  khopHoSo?: boolean;
+  /** Cảnh báo đối chiếu: trùng / không khớp / mơ hồ — không tự liên kết. */
+  canhBao?: string | null;
+  /** Ô lấy từ file Excel của người này, dạng "Tên tổ chức: ABC". */
+  tuFile?: string[];
 };
 
 /** Tóm tắt phần email ngoài VAM của một bản xem trước. */
@@ -85,6 +91,11 @@ export type CustomListExternalSummary = {
   overlap: number;
   /** Số người ngoài chưa có tên. */
   nameless: number;
+  /** Đối chiếu với Database (VAM00057 đợt 2). */
+  khopHoSo?: number;
+  canhBao?: number;
+  /** Có khi danh sách dùng ô từ file / hồ sơ khớp mà migration chưa áp. */
+  anhXaTat?: string | null;
 };
 
 export type CustomListPreviewState = {
@@ -125,6 +136,9 @@ export type ExternalFileState = {
   /** Mỗi lần đọc một mã mới, để màn hình biết "Bỏ file" đang bỏ lần đọc nào. */
   token: string | null;
   fileName: string | null;
+  /** Tiêu đề cột của file và cột đang dùng cho từng ô (VAM00057 đợt 2). */
+  columns: string[];
+  mapping: Record<string, number>;
   /** Danh sách đã đọc, viết thành chữ của ô email ngoài: mỗi dòng `email<TAB>Họ tên`. */
   text: string;
   count: number;
@@ -139,6 +153,8 @@ export const initialExternalFileState: ExternalFileState = {
   message: null,
   token: null,
   fileName: null,
+  columns: [],
+  mapping: {},
   text: "",
   count: 0,
   nameless: 0,

@@ -90,6 +90,8 @@ export type KiemTruocState = {
   ketQua: KiemTruocKetQua | null;
   xemTruoc: { key: string; fullName: string; subject: string; html: string } | null;
   xemTruocLoi: string | null;
+  /** Danh sách tùy chỉnh: người chưa đối chiếu chắc với Database, và ánh xạ bị tắt (VAM00057 đợt 2). */
+  canhBao?: string[];
 };
 
 export const initialKiemTruocState: KiemTruocState = {

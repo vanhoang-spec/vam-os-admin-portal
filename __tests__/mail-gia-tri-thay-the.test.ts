@@ -56,7 +56,7 @@ describe("VAM00057 · giá trị thay thế {{ô|…}}", () => {
     expect(extractPlaceholders("{{xung_ho|Anh/Chị}} {{mua}}")).toEqual(["xung_ho", "mua"]);
     expect(fallbackKeys("{{xung_ho|Anh/Chị}} {{mua}} {{vai_tro|}}")).toEqual(["xung_ho", "vai_tro"]);
     expect(validateTemplate({ kind, name: "n", subject: "s {{mua}}", body: "Chào {{ten_nguoi_nhan}} {{xung_ho|Anh/Chị}}" }).ok).toBe(true);
-    const bad = validateTemplate({ kind, name: "n", subject: "s", body: "{{gioi_tinh|Bạn}}" });
+    const bad = validateTemplate({ kind, name: "n", subject: "s", body: "{{o_la|Bạn}}" });
     expect(bad.ok).toBe(false);
   });
 });

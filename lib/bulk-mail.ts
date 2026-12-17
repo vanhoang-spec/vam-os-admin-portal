@@ -1,5 +1,6 @@
 import "server-only";
 
+import { docGiaTriLoTuyChinh, giaTriLoTuyChinh, type HoSoDoiChieu } from "@/lib/mail-anh-xa-core";
 import { randomUUID } from "crypto";
 
 import {
@@ -1398,6 +1399,8 @@ async function readFrozenRecipients(
   const withCc = batch.audience === RECAP_AUDIENCE;
   // Chỉ lô thông báo recap đọc cột số liệu: lô khác chạy được cả khi migration VAM00044 chưa áp.
   const withStats = batch.audience === RECAP_NOTICE_AUDIENCE;
+  // Lô custom đọc thêm dữ liệu chốt từ file Excel / hồ sơ khớp (VAM00057 đợt 2). Cột đã có từ VAM00044.
+  const withCustom = batch.audience === "custom";
   const result = await readAllPages<{
     id: string;
     position: number;
@@ -1410,7 +1413,7 @@ async function readFrozenRecipients(
     merge_values?: unknown;
   }>(
     "email_batch_recipients",
-    `id, position, relation_table, relation_id, email, full_name, role${withCc ? ", cc_emails" : ""}${withStats ? ", merge_values" : ""}`,
+    `id, position, relation_table, relation_id, email, full_name, role${withCc ? ", cc_emails" : ""}${withStats || withCustom ? ", merge_values" : ""}`,
     (projection) => client.from("email_batch_recipients").select(projection).eq("batch_id", batch.id)
   );
   if (result.error) {
@@ -1444,6 +1447,10 @@ async function readFrozenRecipients(
     // Dòng mentor của lô thông báo recap mang bảng tổng hợp (VAM00056); đọc hỏng thì không gửi bảng thiếu.
     const mentorRecap = withStats && role === "mentor" ? readMentorRecapMergeValues(row.merge_values) : null;
     if (withStats && role === "mentor" && !mentorRecap) return { partition: empty, error: broken };
+    const custom = withCustom ? docGiaTriLoTuyChinh(row.merge_values) : null;
+    if (custom && !custom.ok) return { partition: empty, error: broken };
+    // Hồ sơ khớp chỉ gắn với người ngoài; dòng VAM đã có hồ sơ của mình.
+    if (custom?.ok && custom.hoSoId && !external) return { partition: empty, error: broken };
     sendable.push({
       personId: external ? String(row.id) : String(row.relation_id),
       fullName: String(row.full_name ?? "").trim(),
@@ -1452,7 +1459,9 @@ async function readFrozenRecipients(
       relationTable: source,
       ...(ccEmails.length ? { ccEmails } : {}),
       ...(recapStats ? { recapStats } : {}),
-      ...(mentorRecap ? { mentorRecap } : {})
+      ...(mentorRecap ? { mentorRecap } : {}),
+      ...(custom?.ok && Object.keys(custom.fileValues).length ? { fileValues: custom.fileValues } : {}),
+      ...(custom?.ok && custom.hoSoId ? { hoSoId: custom.hoSoId } : {})
     });
   }
   const details = await attachFrozenPeopleDetails(client, sendable);
@@ -1499,6 +1508,31 @@ async function attachFrozenPeopleDetails(client: any, rows: BulkRecipient[]): Pr
     // Chỉ dòng `people`: id của dòng BTC hay phiếu đăng ký không phải person_id của hồ sơ nào.
     const legacy = await attachLegacyCodes(client, people);
     if (legacy.error) return { error: legacy.error };
+  }
+
+  // Người ngoài đã khớp chắc một hồ sơ lúc mở lô (VAM00057 đợt 2): mã và giới tính đọc LÚC GỬI theo đúng
+  // hồ sơ đã chốt, như dòng `people`. Chỉ mã mới — vai trò trong lô là khách mời, không tra mã cũ.
+  const matched = rows.filter((row) => row.relationTable === "external" && row.hoSoId);
+  if (matched.length) {
+    const read = await readAllPagesIn<{ id: string; member_code: string | null; gender: string | null }>(
+      client,
+      "people",
+      "id",
+      matched.map((row) => String(row.hoSoId)),
+      "id, member_code, gender"
+    );
+    if (read.error) {
+      log("runEmailBatch:frozen-external-people", read.error);
+      return { error: VI_ERROR };
+    }
+    const byId = new Map(read.data.map((row) => [String(row.id), row]));
+    for (const row of matched) {
+      const found = byId.get(String(row.hoSoId));
+      const memberCode = String(found?.member_code ?? "").trim();
+      const gender = String(found?.gender ?? "").trim();
+      if (memberCode) row.memberCode = memberCode;
+      if (gender) row.gender = gender;
+    }
   }
 
   const registrations = rows.filter((row) => row.relationTable === "event_registrations");
@@ -1559,6 +1593,56 @@ async function attachRegistrationPeopleDetails(
     if (gender) row.gender = gender;
   }
   return { error: null };
+}
+
+/**
+ * Migration 20261217200000 (VAM00057 đợt 2) đã áp chưa: lô custom chốt được `merge_values` không.
+ * Không gọi được (chưa áp, lỗi mạng) thì coi như CHƯA — tắt ánh xạ, gửi như trước; không mở lô rồi mới vỡ.
+ */
+export async function anhXaTepDaBat(): Promise<boolean> {
+  const client = getSupabaseServiceRoleClient();
+  if (!client) return false;
+  try {
+    const { data, error } = await client.rpc("email_custom_merge_values_enabled");
+    return !error && data === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Danh bạ để đối chiếu người ngoài (VAM00057 đợt 2): id, họ tên, email, SĐT, mã, giới tính.
+ * Đọc cả danh bạ một lần như attachRegistrationPeopleDetails. Chỉ dùng trong máy chủ; ra màn hình chỉ
+ * có họ tên hồ sơ trong lời cảnh báo, không có email / SĐT của hồ sơ.
+ */
+export async function readPeopleForMatching(): Promise<{ rows: HoSoDoiChieu[]; error: string | null }> {
+  const client = getSupabaseServiceRoleClient();
+  if (!client) return { rows: [], error: VI_ERROR };
+  const read = await readAllPages<{
+    id: string;
+    full_name: string | null;
+    email_primary: string | null;
+    phone_primary: string | null;
+    member_code: string | null;
+    gender: string | null;
+  }>("people", "id, full_name, email_primary, phone_primary, member_code, gender", (projection) =>
+    client.from("people").select(projection)
+  );
+  if (read.error) {
+    log("readPeopleForMatching", read.error);
+    return { rows: [], error: VI_ERROR };
+  }
+  return {
+    rows: read.data.map((row) => ({
+      id: String(row.id),
+      fullName: String(row.full_name ?? "").trim(),
+      email: normalizeEmailAddress(row.email_primary),
+      phone: row.phone_primary ?? null,
+      memberCode: row.member_code ?? null,
+      gender: row.gender ?? null
+    })),
+    error: null
+  };
 }
 
 /** Mỗi lần ghi danh sách chốt bao nhiêu dòng. */
@@ -1654,6 +1738,9 @@ async function createFrozenEmailBatch(input: {
       role: row.role,
       // Lô custom ghi đúng các cột như trước; lô "chưa có recap" ghi CC của từng thư.
       ...(input.audience === RECAP_AUDIENCE ? { cc_emails: row.ccEmails ?? [] } : {}),
+      ...(input.audience === "custom" && giaTriLoTuyChinh(row)
+        ? { merge_values: giaTriLoTuyChinh(row) }
+        : {}),
       ...(input.audience === RECAP_NOTICE_AUDIENCE && row.recapStats
         ? { merge_values: row.mentorRecap ? toMentorRecapMergeValues(row.recapStats, row.mentorRecap) : toRecapMergeValues(row.recapStats) }
         : {})

@@ -195,12 +195,21 @@ describe("chạy lô", () => {
     expect((await run()).error).toContain("hạn mức");
     expect(sendTemplatedEmail).not.toHaveBeenCalled();
   });
-  it("lô custom đọc không kèm merge_values, và ô số liệu bị chặn", async () => {
+  it("lô custom (VAM00057 đợt 2): ô từ file đã chốt điền vào thư ở mọi lần chạy; dòng không có thì như cũ", async () => {
+    const tables = seed();
+    tables.email_batch_recipients = frozen({ merge_values: null });
+    tables.email_batch_recipients[1].merge_values = { tu_file: { ten_to_chuc: "Công ty ABC" } };
+    use(tables);
+    const result = await runEmailBatch({ batch: batch({ audience: "custom" }), seasonCode: "S12", subject: "R", body: "{{ten_nguoi_nhan}} {{ten_to_chuc|Quý đơn vị}}" });
+    expect(result).toMatchObject({ sent: 2 });
+    expect(vi.mocked(sendTemplatedEmail).mock.calls.map((c) => c[0].body)).toEqual(["Người 1 Quý đơn vị", "Người 2 Công ty ABC"]);
+  });
+  it("lô custom không nhận số liệu recap trong merge_values (chỉ dạng tu_file / ho_so của VAM00057): không gửi", async () => {
     const tables = seed();
     tables.email_batch_recipients = frozen();
     const db = use(tables);
-    expect(await run(batch({ audience: "custom" }))).toMatchObject({ sent: 0, fillFailed: 2, remaining: 2 });
-    expect(db.selects.find(([t]) => t === "email_batch_recipients")?.[1]).not.toContain("merge_values");
+    expect(await run(batch({ audience: "custom" }))).toMatchObject({ sent: 0 });
+    expect(db.selects.find(([t]) => t === "email_batch_recipients")?.[1]).toContain("merge_values");
     expect(sendTemplatedEmail).not.toHaveBeenCalled();
   });
 });

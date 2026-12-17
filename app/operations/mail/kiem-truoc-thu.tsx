@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useFormState, useFormStatus } from "react-dom";
 import { kiemTruocThuAction } from "@/app/actions/mail-kiem-truoc";
 import { initialKiemTruocState } from "@/lib/mail-kiem-truoc-core";
@@ -14,6 +15,8 @@ export function KiemTruocThu(props: {
   eventId: string;
   coversSeries: boolean;
   month: string;
+  /** Ô ẩn thêm (Danh sách tùy chỉnh: nguồn, chữ email ngoài VAM, người đang tick). */
+  extra?: ReactNode;
 }) {
   const [state, action] = useFormState(kiemTruocThuAction, initialKiemTruocState);
   const ketQua = state.ketQua;
@@ -25,6 +28,7 @@ export function KiemTruocThu(props: {
       <input type="hidden" name="event_id" value={props.eventId} />
       <input type="hidden" name="covers_series" value={props.coversSeries ? "true" : "false"} />
       <input type="hidden" name="audience_month" value={props.month} />
+      {props.extra}
     </>
   );
 
@@ -42,6 +46,14 @@ export function KiemTruocThu(props: {
         <p className="text-sm text-red-700" role="alert">
           {state.message}
         </p>
+      ) : null}
+
+      {state.canhBao?.length ? (
+        <ul className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="kiem-truoc-canh-bao">
+          {state.canhBao.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
       ) : null}
 
       {ketQua ? (
