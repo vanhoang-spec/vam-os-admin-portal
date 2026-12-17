@@ -91,3 +91,28 @@ export function applySandboxReadFilter(url: string, method: string, capable: Rea
   }
   return changed ? parsed.toString() : url;
 }
+
+// ── Lớp 4: thư ở chế độ thử không tới người thật ─────────────────────────────
+// Mọi thư đi qua `deliver` trong lib/email.ts (test quét mã khoá điều này). Ở chế độ thử,
+// người nhận bị thay bằng hộp thư thử (biến môi trường VAM_SANDBOX_EMAIL_TO); chưa đặt biến
+// thì KHÔNG gửi (ghi "skipped"). Thư xếp hàng cho cron gửi sau mang is_sandbox = true nên bộ
+// lọc đọc (lớp 3) giấu chúng khỏi cron — chúng không bao giờ được gửi.
+
+export const SANDBOX_EMAIL_ENV = "VAM_SANDBOX_EMAIL_TO";
+export const SANDBOX_EMAIL_SKIP_REASON = "Chế độ thử: chưa đặt hộp thư nhận thư thử, không gửi.";
+
+export type SandboxEmailRoute =
+  | { send: true; to: string; subject: string }
+  | { send: false; reason: string };
+
+export function routeSandboxEmail(input: {
+  sandbox: boolean;
+  to: string;
+  subject: string;
+  redirectTo: string | null | undefined;
+}): SandboxEmailRoute {
+  if (!input.sandbox) return { send: true, to: input.to, subject: input.subject };
+  const target = String(input.redirectTo ?? "").trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(target)) return { send: false, reason: SANDBOX_EMAIL_SKIP_REASON };
+  return { send: true, to: target, subject: `[THỬ] ${input.subject}` };
+}
