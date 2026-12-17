@@ -11,7 +11,11 @@
 export const SANDBOX_COOKIE = "vam_os_sandbox";
 export const SANDBOX_HEADER = "x-vam-sandbox";
 
-/** Gắn header chế độ thử vào init của fetch. Không đổi gì khi không ở chế độ thử. */
+/**
+ * Gắn header chế độ thử vào init của fetch. Không ở chế độ thử: giữ ĐÚNG hành vi cũ — trước
+ * VAM00058 mọi client máy chủ (lib/supabase-server.ts, lib/admin-auth.ts) đã dùng
+ * `fetch(input, { ...init, cache: "no-store" })`, nên "no-store" ở đây không phải thay đổi mới.
+ */
 export function withSandboxHeader(init: RequestInit | undefined, sandbox: boolean): RequestInit {
   const base: RequestInit = { ...init, cache: "no-store" };
   if (!sandbox) return base;
@@ -34,21 +38,25 @@ type Embed = { path: string; table: string };
 /** Tách các bảng nhúng trong tham số select của PostgREST, kèm đường (alias) để đặt bộ lọc. */
 export function parseSelectEmbeds(select: string): Embed[] {
   const out: Embed[] = [];
-  const stack: string[] = [];
+  // Mỗi tầng ngoặc: tên đường + có nằm trong (hoặc là) nhúng spread không.
+  const stack: { name: string; spread: boolean }[] = [];
   let token = "";
   for (const ch of select) {
     if (ch === "(") {
-      // token dạng: [alias:]table[!hint][...]
-      const spread = token.trim().startsWith("...");
-      const raw = token.trim().replace(/^\.\.\./, "");
+      // token dạng: [...][alias:]table[!hint][...]
+      const trimmed = token.trim();
+      const spread = trimmed.startsWith("...");
+      const raw = trimmed.replace(/^\.\.\./, "");
       const colon = raw.indexOf(":");
       const alias = colon >= 0 ? raw.slice(0, colon) : null;
       const rest = colon >= 0 ? raw.slice(colon + 1) : raw;
       const table = rest.split("!")[0].trim();
       const name = (alias ?? table).trim();
-      stack.push(name);
-      // Nhúng dạng "...bảng(...)" trải cột lên cha, không có đường riêng để lọc.
-      if (table && !spread) out.push({ path: stack.join("."), table });
+      const insideSpread = spread || stack.some((level) => level.spread);
+      stack.push({ name, spread: insideSpread });
+      // "...bảng(...)" trải cột lên cha: không có đường riêng, và đường của mọi nhúng con bên
+      // trong cũng không còn đúng (PostgREST trả 400). Không lọc gì từ tầng spread trở xuống.
+      if (table && !insideSpread) out.push({ path: stack.map((level) => level.name).join("."), table });
       token = "";
     } else if (ch === ")") {
       stack.pop();

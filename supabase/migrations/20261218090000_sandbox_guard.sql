@@ -12,6 +12,11 @@
 -- hàm, trigger. Chưa có code nào gửi header thì tính năng coi như tắt.
 -- Bảng tạo SAU migration này phải gọi public.vam_sandbox_attach(...) (test quét migration bắt).
 
+-- Thêm cột cần khoá ACCESS EXCLUSIVE từng bảng: chờ khoá tối đa 5s rồi báo lỗi (áp lại sau),
+-- không để hàng đợi khoá chặn request thật. Cả file giới hạn 2 phút.
+set local lock_timeout = '5s';
+set local statement_timeout = '120s';
+
 create or replace function public.vam_sandbox_request()
 returns boolean
 language sql
