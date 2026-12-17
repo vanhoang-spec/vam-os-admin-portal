@@ -18,7 +18,7 @@ async function run(stories: Array<{ id: string; t: number; text: string }>) {
   let clock = 1_800_000_000_000;
   const ctx = {
     window,
-    location: { origin: "https://www.facebook.com" },
+    location: { origin: "https://www.facebook.com", pathname: "/groups/bkumentee/" },
     document: { body: {}, querySelectorAll: () => [{ textContent: JSON.stringify(stories.map(node)) }] },
     XMLHttpRequest: class { send() {} },
     Date: class extends Date { static now() { return (clock += 1000); } },
@@ -39,6 +39,7 @@ describe("extension scan.js", () => {
     expect(out.complete).toBe(true);
     expect(out.posts.map((p: any) => p.post_id).sort()).toEqual(["1", "2", "21", "22", "23", "3"]);
     expect(parseScan(out).rows.find((r: any) => r.fb_post_id === "1").codes).toEqual(["UEHE0001"]);
+    expect(out.posts[0].url).toContain("/groups/bkumentee/posts/");
   });
   it("Facebook ngừng tải trước khi đủ hai tuần thì không báo complete", async () => {
     const out = await run([recent(1), recent(2)]);

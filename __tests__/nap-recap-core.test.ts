@@ -1,7 +1,7 @@
 /** Đọc file quét + che danh tính cho bản xuất. Mọi tên, số, email ở đây là bịa. */
 import { describe, expect, it } from "vitest";
 // @ts-expect-error — module .mjs của script, không có khai báo kiểu
-import { anonymize, buildKb, meetingDate, parseScan } from "../scripts/recap/nap-recap-core.mjs";
+import { anonymize, buildGroupKb, buildKb, meetingDate, parseScan } from "../scripts/recap/nap-recap-core.mjs";
 
 describe("meetingDate", () => {
   it.each([
@@ -127,5 +127,25 @@ describe("buildKb", () => {
   });
   it("không có muối thì không xuất", () => {
     expect(() => buildKb(data, { ...opts, salt: "" })).toThrow(/SALT/);
+  });
+});
+
+describe("buildGroupKb", () => {
+  const post = (id: string, text: string) => ({ post_id: id, url: `https://www.facebook.com/groups/x/posts/${id}/`, posted_at: "2026-12-10T03:00:00Z", text });
+  const files = buildGroupKb(
+    {
+      "bkm-mentee": [post("1", "recap buổi một\nMentee: Vũ Giả Định\nbàn về CV")],
+      "huflit-mentoring": [post("2", "recap: hôm nay Vũ Giả Định ghé chia sẻ về phỏng vấn")]
+    },
+    { salt: "muoi-thu-nghiem-dai" }
+  ) as Record<string, string>;
+  it("mỗi group một thư mục riêng, theo tháng", () => {
+    expect(Object.keys(files).sort()).toEqual(["bkm-mentee/recap-2026-12.jsonl", "huflit-mentoring/recap-2026-12.jsonl"]);
+  });
+  it("tên lấy từ nhãn ở group này được che cả ở group khác; không lộ link hay id bài", () => {
+    const all = Object.values(files).join("");
+    expect(all).not.toContain("Giả Định");
+    expect(all).not.toContain("facebook.com");
+    expect(all).toContain("phỏng vấn");
   });
 });

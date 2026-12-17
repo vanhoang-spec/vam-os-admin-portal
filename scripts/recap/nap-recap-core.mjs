@@ -203,3 +203,23 @@ export function buildKb(data, { salt, previousIds = [], now }) {
   ].join("\n");
   return { files, added, removed: removed.length };
 }
+
+/**
+ * Bài quét theo group → tệp knowledge base `<group>/recap-YYYY-MM.jsonl`, đã che danh tính.
+ * Group ngoài UEH không có danh sách tên trong VAM OS: tên để che lấy từ dòng "Mentor:" / "Mentee:" của mọi bài đã quét.
+ */
+export function buildGroupKb(groups, { salt }) {
+  if (!salt || salt.length < 16) throw new Error("salt phải dài ít nhất 16 ký tự");
+  const parsed = Object.entries(groups).map(([folder, posts]) => [folder, parseScan(posts).rows]);
+  const names = [...new Set(parsed.flatMap(([, rows]) => rows.flatMap((r) => [r.ten_mentee, r.ten_mentor])).filter(Boolean))];
+  const byFile = {};
+  for (const [folder, rows] of parsed) {
+    for (const r of rows) {
+      const text = anonymize(r.post_content, names);
+      if (!text) continue;
+      const id = createHmac("sha256", salt).update(`${folder}:${r.fb_post_id}`).digest("hex").slice(0, 16);
+      (byFile[`${folder}/recap-${r.meeting_date.slice(0, 7)}.jsonl`] ??= []).push(JSON.stringify({ id, ngay_gap: r.meeting_date, noi_dung: text }));
+    }
+  }
+  return Object.fromEntries(Object.entries(byFile).map(([k, lines]) => [k, lines.sort().join("\n") + "\n"]));
+}

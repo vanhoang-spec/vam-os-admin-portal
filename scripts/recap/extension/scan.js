@@ -64,7 +64,7 @@
       .filter(([, p]) => p.text && p.t && /recap/i.test(p.text))
       .map(([id, p]) => ({
         post_id: id,
-        url: `https://www.facebook.com/groups/210657489350109/posts/${id}/`,
+        url: `https://www.facebook.com/groups/${location.pathname.split("/")[2]}/posts/${id}/`,
         posted_at: new Date(p.t * 1000).toISOString(),
         text: p.text
       }));
