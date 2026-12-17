@@ -19,3 +19,75 @@ export function withSandboxHeader(init: RequestInit | undefined, sandbox: boolea
   headers.set(SANDBOX_HEADER, "1");
   return { ...base, headers };
 }
+
+// ── Lớp 3: ẩn dữ liệu thử khỏi mọi câu ĐỌC khi không ở chế độ thử ─────────────
+// Mọi màn admin / báo cáo / xuất file đọc qua PostgREST bằng client máy chủ, nên lọc ở cửa
+// fetch là một chỗ chung: GET/HEAD vào bảng có khu thử được thêm `is_sandbox=eq.false`, và
+// mỗi bảng nhúng trong `select=` (vd `matches(...)`, `mentor:people!fk(...)`) được thêm
+// `<đường>.is_sandbox=eq.false`. Màn mới viết sau tự được lọc.
+// Không lọc được: hàm RPC tự đọc bảng trong SQL — phải tự thêm `where not is_sandbox`.
+
+const READ_METHODS = new Set(["GET", "HEAD"]);
+
+type Embed = { path: string; table: string };
+
+/** Tách các bảng nhúng trong tham số select của PostgREST, kèm đường (alias) để đặt bộ lọc. */
+export function parseSelectEmbeds(select: string): Embed[] {
+  const out: Embed[] = [];
+  const stack: string[] = [];
+  let token = "";
+  for (const ch of select) {
+    if (ch === "(") {
+      // token dạng: [alias:]table[!hint][...]
+      const spread = token.trim().startsWith("...");
+      const raw = token.trim().replace(/^\.\.\./, "");
+      const colon = raw.indexOf(":");
+      const alias = colon >= 0 ? raw.slice(0, colon) : null;
+      const rest = colon >= 0 ? raw.slice(colon + 1) : raw;
+      const table = rest.split("!")[0].trim();
+      const name = (alias ?? table).trim();
+      stack.push(name);
+      // Nhúng dạng "...bảng(...)" trải cột lên cha, không có đường riêng để lọc.
+      if (table && !spread) out.push({ path: stack.join("."), table });
+      token = "";
+    } else if (ch === ")") {
+      stack.pop();
+      token = "";
+    } else if (ch === ",") {
+      token = "";
+    } else {
+      token += ch;
+    }
+  }
+  return out;
+}
+
+/**
+ * Trả URL đã thêm bộ lọc ẩn dữ liệu thử. Không phải câu đọc REST, hoặc bảng không có khu thử
+ * → trả nguyên URL. `capable` lấy từ DB (vam_sandbox_status), không chép tay.
+ */
+export function applySandboxReadFilter(url: string, method: string, capable: ReadonlySet<string>): string {
+  if (capable.size === 0 || !READ_METHODS.has(method.toUpperCase())) return url;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  const match = parsed.pathname.match(/\/rest\/v1\/([^/]+)$/);
+  if (!match || match[1] === "rpc") return url;
+  const table = decodeURIComponent(match[1]);
+  let changed = false;
+  if (capable.has(table) && !parsed.searchParams.has("is_sandbox")) {
+    parsed.searchParams.append("is_sandbox", "eq.false");
+    changed = true;
+  }
+  for (const embed of parseSelectEmbeds(parsed.searchParams.get("select") ?? "")) {
+    const key = `${embed.path}.is_sandbox`;
+    if (capable.has(embed.table) && !parsed.searchParams.has(key)) {
+      parsed.searchParams.append(key, "eq.false");
+      changed = true;
+    }
+  }
+  return changed ? parsed.toString() : url;
+}
