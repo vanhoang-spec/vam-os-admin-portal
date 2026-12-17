@@ -105,7 +105,7 @@ const insert = (batch: string, values: unknown) =>
     [batch, PERSON, values === null ? null : JSON.stringify(values)]
   );
 const GOOD = { so_recap: 0, tu_ngay: "2026-11-01", den_ngay: "2026-11-30" };
-const NEW = read("20261217200000_mail_merge_values_tuy_chinh.sql");
+const NEW = read("20261217210000_mail_merge_values_tuy_chinh.sql");
 const HO_SO = "00000000-0000-4000-8000-0000000000aa";
 const MENTOR_ROW = { ...GOOD, tong_hop_recap: [] };
 

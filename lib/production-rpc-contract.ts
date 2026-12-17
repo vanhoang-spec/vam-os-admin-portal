@@ -196,7 +196,7 @@ export const PRODUCTION_PROVIDED_RPCS: readonly string[] = [
  */
 export const PENDING_PRODUCTION_MIGRATION_RPCS: readonly string[] = [
   // VAM00057 đợt 2: hỏi đã áp migration nới merge_values của lô custom chưa — migration
-  // 20261217200000_mail_merge_values_tuy_chinh.sql. Chưa áp thì mã tự tắt ánh xạ (lỗi rpc = chưa bật).
+  // 20261217210000_mail_merge_values_tuy_chinh.sql. Chưa áp thì mã tự tắt ánh xạ (lỗi rpc = chưa bật).
   "email_custom_merge_values_enabled",
   // Khoá lô gửi thư hàng loạt (một lô một lần chạy) — migration 20261120190000_khoa_lo_gui_thu.sql,
   // phải dán Production TRƯỚC khi merge.
