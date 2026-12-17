@@ -116,7 +116,7 @@ describe("migration sau này phải gắn khu thử cho bảng mới", () => {
     const missing: string[] = [];
     for (const name of later) {
       const text = readFileSync(path.join(dir, name), "utf8");
-      for (const match of text.matchAll(/create table (?:if not exists )?(?:public\.)?([a-z_0-9]+)/gi)) {
+      for (const match of Array.from(text.matchAll(/create table (?:if not exists )?(?:public\.)?([a-z_0-9]+)/gi))) {
         if (!new RegExp(`vam_sandbox_attach\\('public\\.${match[1]}'`, "i").test(text)) missing.push(`${name}: ${match[1]}`);
       }
     }
