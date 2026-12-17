@@ -11,7 +11,11 @@
 export const SANDBOX_COOKIE = "vam_os_sandbox";
 export const SANDBOX_HEADER = "x-vam-sandbox";
 
-/** Gắn header chế độ thử vào init của fetch. Không đổi gì khi không ở chế độ thử. */
+/**
+ * Gắn header chế độ thử vào init của fetch. Không ở chế độ thử: giữ ĐÚNG hành vi cũ — trước
+ * VAM00058 mọi client máy chủ (lib/supabase-server.ts, lib/admin-auth.ts) đã dùng
+ * `fetch(input, { ...init, cache: "no-store" })`, nên "no-store" ở đây không phải thay đổi mới.
+ */
 export function withSandboxHeader(init: RequestInit | undefined, sandbox: boolean): RequestInit {
   const base: RequestInit = { ...init, cache: "no-store" };
   if (!sandbox) return base;
