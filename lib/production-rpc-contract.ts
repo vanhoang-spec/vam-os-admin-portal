@@ -195,6 +195,9 @@ export const PRODUCTION_PROVIDED_RPCS: readonly string[] = [
  *             20260905140900_s12_withdrawn_application_quarantine_restore.sql (NOT applied)
  */
 export const PENDING_PRODUCTION_MIGRATION_RPCS: readonly string[] = [
+  // Thẻ "Chờ ghép" (nạp recap tự động) — migration 20261216230000_nap_recap_facebook.sql,
+  // phải dán Production TRƯỚC khi merge.
+  "ghep_recap_cho",
   // Khoá lô gửi thư hàng loạt (một lô một lần chạy) — migration 20261120190000_khoa_lo_gui_thu.sql,
   // phải dán Production TRƯỚC khi merge.
   "email_batch_claim_run",

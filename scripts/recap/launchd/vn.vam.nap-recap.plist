@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Mẫu lịch 15:00 thứ Bảy (giờ máy). CHƯA cài. Thay __NODE__ (which node, cần Node 18+),
+  __REPO__ (checkout main) và __HOME__, chép vào ~/Library/LaunchAgents/ rồi: launchctl load -w.
+  launchd không chạy chồng hai bản của cùng một Label.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>vn.vam.nap-recap</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__NODE__</string>
+    <string>__REPO__/scripts/recap/nap-recap.mjs</string>
+    <string>--ghi</string>
+    <string>--xuat</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Weekday</key><integer>6</integer>
+    <key>Hour</key><integer>15</integer>
+    <key>Minute</key><integer>0</integer>
+  </dict>
+  <key>StandardOutPath</key><string>__HOME__/vam-recap/logs/launchd.out</string>
+  <key>StandardErrorPath</key><string>__HOME__/vam-recap/logs/launchd.err</string>
+</dict>
+</plist>

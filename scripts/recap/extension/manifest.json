@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "VAM · Quét recap mentee",
+  "version": "1.1.0",
+  "description": "Cuộn các group mentee và lưu bài recap ra Downloads/vam-recap. Chỉ đọc những gì trang tự tải.",
+  "permissions": ["alarms", "downloads", "storage"],
+  "host_permissions": [
+    "https://www.facebook.com/groups/210657489350109/*",
+    "https://www.facebook.com/groups/bkumentee/*",
+    "https://www.facebook.com/groups/HN.Alumni.Mentoring/*",
+    "https://www.facebook.com/groups/huflitmentoring/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html" },
+  "content_scripts": [
+    { "matches": [
+    "https://www.facebook.com/groups/210657489350109/*",
+    "https://www.facebook.com/groups/bkumentee/*",
+    "https://www.facebook.com/groups/HN.Alumni.Mentoring/*",
+    "https://www.facebook.com/groups/huflitmentoring/*"], "js": ["scan.js"], "run_at": "document_start", "world": "MAIN" },
+    { "matches": [
+    "https://www.facebook.com/groups/210657489350109/*",
+    "https://www.facebook.com/groups/bkumentee/*",
+    "https://www.facebook.com/groups/HN.Alumni.Mentoring/*",
+    "https://www.facebook.com/groups/huflitmentoring/*"], "js": ["bridge.js"], "run_at": "document_idle" }
+  ]
+}
