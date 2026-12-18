@@ -1,6 +1,8 @@
 "use client";
 
+import { ExternalLink } from "lucide-react";
 import { useFormState } from "react-dom";
+import { CopyLinkButton } from "./form-control-card";
 import { SubmitButton } from "@/components/submit-button";
 import { setSupplementaryMenteeStateAction, type SupplementaryActionState } from "@/app/actions/supplementary-intake";
 import { SUPPLEMENTARY_MENTEE_PATH, type SupplementaryState } from "@/lib/supplementary-intake-core";
@@ -56,6 +58,18 @@ export function SupplementaryCard({
           </span>
         ) : null}
       </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <CopyLinkButton path={SUPPLEMENTARY_MENTEE_PATH} />
+        <a
+          href={SUPPLEMENTARY_MENTEE_PATH}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex h-9 items-center gap-1.5 rounded-md border border-vam-line bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+        >
+          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          Mở form
+        </a>
+      </div>
       {canToggle ? (
         <form
           action={formAction}

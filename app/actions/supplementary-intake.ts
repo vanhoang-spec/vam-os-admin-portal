@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getCurrentAdminUser } from "@/lib/admin-auth";
+import { recordSupplementaryFormAudit } from "@/lib/application-form-audit";
 import { getAdminScopeContext, getScopeLevelForSeason } from "@/lib/program-scope";
 import { APPLICATION_FORM_QUESTIONS_PATH } from "@/lib/application-form-questions-core";
 import { formQuestionsGate } from "@/lib/application-form-questions";
@@ -40,6 +41,15 @@ export async function setSupplementaryMenteeStateAction(
 
     const written = await writeSupplementaryMenteeState(next, admin.id);
     if (!written.ok) return { ok: false, message: "Không lưu được. Tải lại trang và thử lại." };
+
+    if (current.state !== next) {
+      await recordSupplementaryFormAudit({
+        actorAdminUserId: admin.id,
+        actorEmail: admin.email ?? null,
+        previousState: current.state,
+        newState: next
+      });
+    }
 
     revalidatePath("/admin/seasons-forms");
     revalidatePath(SUPPLEMENTARY_MENTEE_PATH);

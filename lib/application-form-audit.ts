@@ -1,5 +1,6 @@
 import "server-only";
 
+import { S12_BINDING } from "@/lib/application-form-controls";
 import { getSupabaseServiceRoleClient } from "@/lib/supabase-server";
 
 /**
@@ -65,4 +66,27 @@ export async function readApplicationFormAudit(
   });
 
   return { rows, error: null };
+}
+
+/** VAM00059: bật / tắt link bổ sung ghi cùng sổ kiểm toán với form chính. Ghi hỏng không chặn việc bật / tắt. */
+export async function recordSupplementaryFormAudit(input: {
+  actorAdminUserId: string;
+  actorEmail: string | null;
+  previousState: string;
+  newState: string;
+}): Promise<void> {
+  const client = getSupabaseServiceRoleClient();
+  if (!client) return;
+  const { error } = await client.from("admin_audit_log").insert({
+    action_type: FORM_CONTROL_ACTION_TYPE,
+    actor_admin_user_id: input.actorAdminUserId,
+    actor_email: input.actorEmail,
+    details: {
+      applicant_role: "mentee (bổ sung)",
+      previous_state: input.previousState,
+      new_state: input.newState,
+      intake_batch_code: S12_BINDING.intakeBatchCode
+    }
+  });
+  if (error) console.error("[application-form-audit] insert failed", { code: error.code });
 }
