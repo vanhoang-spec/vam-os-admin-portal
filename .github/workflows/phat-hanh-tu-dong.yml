@@ -1,7 +1,7 @@
 name: Phat hanh tu dong 22h
 
 # VAM OS (anh Hoàng chốt 16/11/2026): PR đã được duyệt bằng nhãn `duyet-phat-hanh` tự squash-merge
-# vào main lúc 22:05 giờ Việt Nam, rồi gọi "Vercel Production Deployment" một lần cho cả đợt.
+# vào main lúc 22:05 giờ Việt Nam. Web chạy trên VPS (từ 18/12/2026): đưa lên bằng deploy/vps/phat-hanh.sh.
 #
 # Chỉ merge PR thỏa ĐỦ:
 #   - mở, không phải nháp, base = main, nhánh nằm trong repo này (không nhận PR từ fork);
@@ -118,7 +118,7 @@ jobs:
 
             if gh pr merge "$n" --squash --match-head-commit "$sha"; then
               da_merge=$((da_merge + 1))
-              gh pr comment "$n" --body "Đã tự merge lúc $(TZ=Asia/Ho_Chi_Minh date '+%H:%M %d/%m/%Y') (phát hành tự động 22h). Deploy chạy ngay sau đợt merge; kiểm workflow \"Vercel Production Deployment\" trước khi báo đã lên VAM OS." >/dev/null
+              gh pr comment "$n" --body "Đã tự merge lúc $(TZ=Asia/Ho_Chi_Minh date '+%H:%M %d/%m/%Y') (phát hành tự động 22h). Chưa lên web: chờ deploy/vps/phat-hanh.sh." >/dev/null
               bao "#$n: đã merge."
             else
               bao "#$n: merge thất bại, để nguyên."
@@ -127,8 +127,7 @@ jobs:
 
           echo "da_merge=$da_merge" >> "$GITHUB_OUTPUT"
 
-      - name: Goi deploy production
+      - name: Nhac dua len VPS
         if: steps.gio.outputs.duoc == '1' && steps.merge.outputs.da_merge != '0' && steps.merge.outputs.da_merge != ''
         run: |
-          gh workflow run vercel-production.yml --ref main
-          echo "Đã merge ${{ steps.merge.outputs.da_merge }} PR, đã gọi Vercel Production Deployment." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Đã merge ${{ steps.merge.outputs.da_merge }} PR. Web chạy trên VPS: đưa lên bằng deploy/vps/phat-hanh.sh trên MacBook." | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,5 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Bản chạy trên VPS (Docker) cần standalone; Vercel giữ nguyên.
+  output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
   // Công cụ AI đọc PDF bằng pdf-parse. ĐỪNG GỠ: đóng gói pdf-parse vào bundle thì
   // pdf.js không tìm thấy worker của nó, và mọi lần đọc PDF trả về rỗng mà không có
   // lỗi nào hiện ra (lib/ai/extract-text.ts cố ý nuốt lỗi từng file). @napi-rs/canvas

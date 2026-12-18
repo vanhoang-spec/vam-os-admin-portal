@@ -1,0 +1,3 @@
+# Giờ máy Asia/Ho_Chi_Minh
+0 9 * * * /srv/vam/cron.sh interview-emails >> /srv/vam/cron.log 2>&1
+0 10 * * * /srv/vam/cron.sh form-gui-mentor >> /srv/vam/cron.log 2>&1

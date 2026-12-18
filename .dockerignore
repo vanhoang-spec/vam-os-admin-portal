@@ -1,0 +1,14 @@
+node_modules
+.next
+.git
+.claude
+tmp
+exports
+.env*
+data_imports
+VAM_OS_*
+docs/*
+!docs/handbook
+!docs/huong-dan
+e2e
+__tests__

@@ -1,0 +1,18 @@
+# Thay Kong: chỉ chia đường. Quyền do JWT + RLS kiểm ở từng dịch vụ.
+{
+	admin off
+}
+:8000 {
+	handle_path /auth/v1/* {
+		reverse_proxy auth:9999
+	}
+	handle_path /rest/v1/* {
+		reverse_proxy rest:3000
+	}
+	handle_path /storage/v1/* {
+		reverse_proxy storage:5000 {
+			header_up X-Forwarded-Prefix /storage/v1
+		}
+	}
+	respond 404
+}
