@@ -51,7 +51,7 @@ function confirmationText(role: ApplicantRole, next: ApplicationFormState) {
   return `Đóng form ${who} Season 12?\n\nĐơn mới sẽ bị từ chối ngay lập tức, kể cả với người đang mở sẵn form. Đơn đã nộp không bị ảnh hưởng. Mùa: UEHM-S12 · Đợt: UEHM-S12-B1.`;
 }
 
-function CopyLinkButton({ path }: { path: string }) {
+export function CopyLinkButton({ path }: { path: string }) {
   const [copied, setCopied] = useState(false);
 
   async function copy() {
