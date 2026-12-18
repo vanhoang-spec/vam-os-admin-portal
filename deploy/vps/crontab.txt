@@ -1,3 +1,5 @@
 # Giờ máy Asia/Ho_Chi_Minh
 0 9 * * * /srv/vam/cron.sh interview-emails >> /srv/vam/cron.log 2>&1
 0 10 * * * /srv/vam/cron.sh form-gui-mentor >> /srv/vam/cron.log 2>&1
+# VPS tự kéo mã mới, mỗi 60 phút, chỉ 22:00–06:00
+0 22,23,0-6 * * * bash /srv/vam/src/deploy/vps/tu-keo.sh >> /srv/vam/tu-keo.log 2>&1
