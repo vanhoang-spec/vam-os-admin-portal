@@ -1,5 +1,6 @@
 \pset format unaligned
 \pset tuples_only on
+set search_path = public;
 select 'dem|'||n.nspname||'.'||c.relname||'|'||(xpath('/row/c/text()', query_to_xml(format('select count(*) c from %I.%I', n.nspname, c.relname), false, true, '')))[1]::text
   from pg_class c join pg_namespace n on n.oid=c.relnamespace
  where c.relkind='r' and (n.nspname='public' or (n.nspname='auth' and c.relname in ('users','identities','one_time_tokens'))) order by 1;
