@@ -17,23 +17,4 @@ if [ -n "$cu" ] && [ $mig = 0 ] && [ -n "$(git diff --name-only "$cu" "$moi" -- 
   git diff --name-only "$cu" "$moi" -- supabase/migrations; exit 1
 fi
 git archive origin/main | "${SSH[@]}" 'rm -rf /srv/vam/src.moi && mkdir /srv/vam/src.moi && tar -x -C /srv/vam/src.moi'
-"${SSH[@]}" "bash -s $moi" <<'R'
-set -euo pipefail
-cd /srv/vam
-rm -rf src.cu; mv src src.cu; mv src.moi src
-docker image tag vam-app:latest vam-app:truoc
-if ! docker compose build app > build.log 2>&1; then
-  rm -rf src; mv src.cu src; tail -20 build.log; echo "BUILD LỖI, web giữ bản cũ"; exit 1
-fi
-docker compose up -d app >/dev/null 2>&1
-for i in $(seq 1 30); do
-  if [ "$(curl -s -o /dev/null -w '%{http_code}' -m 5 http://127.0.0.1:3200/login || true)" = 200 ]; then
-    echo "$1" > DA_PHAT_HANH
-    echo "$(date '+%d/%m/%Y %H:%M') · vam · Phát hành ${1:0:7} · xong" >> NHAT_KY.md
-    echo "Đã phát hành ${1:0:7}"; exit 0
-  fi
-  sleep 2
-done
-docker image tag vam-app:truoc vam-app:latest; docker compose up -d app >/dev/null 2>&1
-echo "Bản mới không trả lời, đã quay về bản trước"; exit 1
-R
+"${SSH[@]}" "cd /srv/vam && exec 9> .phat-hanh.lock && flock -w 900 9 && bash src.moi/deploy/vps/doi-ban.sh $moi"
