@@ -44,6 +44,7 @@ function roundLabel(round: string) {
 
 export default async function ReviewDetailPage(props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
+  const startedAt = Date.now();
 
   const adminUser = await getCurrentAdminUser();
   if (!adminUser?.id) redirect("/login");
@@ -86,6 +87,7 @@ export default async function ReviewDetailPage(props: { params: Promise<{ id: st
       )
     : { data: [], error: null };
   const personResult = app?.person_id ? await getPerson(app.person_id, scope) : { data: null, error: null };
+  console.log("[review-page]", { reviewId: params.id, ms: Date.now() - startedAt });
 
   const seasonsById = keyById(seasons.data);
   const person = personResult.data ?? undefined;

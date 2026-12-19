@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useFormState, useFormStatus } from "react-dom";
 import { keepFormValues } from "@/lib/keep-form-values";
 import { handleReviewFormAction } from "@/app/actions/application-reviews";
@@ -74,6 +74,13 @@ function ActionBanner({ state }: { state: ReviewActionState }) {
 
 function FormButtons({ isSubmitted }: { isSubmitted: boolean }) {
   const { pending } = useFormStatus();
+  // Nộp / lưu thỉnh thoảng treo dù máy chủ đã ghi (báo 19/12): quá 15 giây thì chỉ cách kiểm.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!pending) return setSlow(false);
+    const timer = setTimeout(() => setSlow(true), 15_000);
+    return () => clearTimeout(timer);
+  }, [pending]);
   return (
     <div className="flex flex-wrap gap-3 border-t border-vam-line pt-4">
       {!isSubmitted && (
@@ -96,6 +103,15 @@ function FormButtons({ isSubmitted }: { isSubmitted: boolean }) {
           >
             {pending ? "Đang nộp…" : "Nộp Review"}
           </button>
+          {slow && (
+            <p role="status" className="w-full text-sm text-amber-800">
+              Lâu hơn bình thường. Bài có thể đã lưu rồi: chép lại ghi chú (nếu có), tải lại trang và kiểm trạng thái
+              bài trước khi chấm lại.{" "}
+              <button type="button" onClick={() => window.location.reload()} className="font-semibold underline">
+                Tải lại trang
+              </button>
+            </p>
+          )}
         </>
       )}
     </div>
