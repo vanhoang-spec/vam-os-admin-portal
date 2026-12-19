@@ -7,11 +7,26 @@
 		reverse_proxy auth:9999
 	}
 	handle_path /rest/v1/* {
-		reverse_proxy rest:3000
+		# PostgREST lặp lại cả URL truy vấn ở Content-Location; lọc .in() dài làm header vượt 16KB, app đọc hỏng.
+		reverse_proxy rest:3000 {
+			header_down -Content-Location
+		}
 	}
+	# storage-api không tự trả CORS (trên Supabase cloud là Kong lo), mà trình duyệt PUT tệp thẳng vào link đã ký.
 	handle_path /storage/v1/* {
-		reverse_proxy storage:5000 {
-			header_up X-Forwarded-Prefix /storage/v1
+		@hoi method OPTIONS
+		handle @hoi {
+			header Access-Control-Allow-Origin "*"
+			header Access-Control-Allow-Methods "GET, HEAD, POST, PUT, DELETE, OPTIONS"
+			header Access-Control-Allow-Headers "{http.request.header.Access-Control-Request-Headers}"
+			header Access-Control-Max-Age "3600"
+			respond 204
+		}
+		handle {
+			reverse_proxy storage:5000 {
+				header_up X-Forwarded-Prefix /storage/v1
+				header_down Access-Control-Allow-Origin "*"
+			}
 		}
 	}
 	respond 404
