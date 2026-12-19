@@ -59,11 +59,11 @@ cũng xanh trên máy.
 
 ### Migration phải dán tay TRƯỚC khi merge
 
-Merge vào `main` → `.github/workflows/vercel-production.yml` tự test, build và
-deploy. **Nó KHÔNG chạy migration.**
+Web chạy trên VPS P.A (từ 18/12/2026), không còn Vercel. Merge vào `main` → VPS tự kéo bản có CI
+xanh, mỗi giờ trong 22:00–06:00 (`deploy/vps/tu-keo.sh`). **Nó KHÔNG chạy migration**: gặp migration mới thì dừng.
 
-Có migration thì dán vào Supabase SQL Editor (Production) **trước**, rồi mới
-merge. Merge trước thì mã mới gọi vào bảng chưa tồn tại.
+Có migration thì áp tay vào CSDL trên VPS (psql) **trước**, rồi mới merge và chạy
+`tu-keo.sh --da-ap-migration`. Merge trước thì mã mới gọi vào bảng chưa tồn tại.
 
 Quy ước tên: `supabase/migrations/YYYYMMDDHHMMSS_snake_case.sql`. Thư mục cũ
 `supabase_migrations/` (đánh số `NNN_`) là lịch sử, đừng thêm file mới vào đó.
@@ -187,11 +187,11 @@ của database.
 
 ## Vận hành
 
-- Deploy = merge vào `main`. Không có bước bấm tay.
+- Deploy = merge vào `main`, VPS tự đưa lên ban đêm. Không có bước bấm tay.
 - **Phát hành (anh Hoàng chốt 16/11/2026):** Claude push nhánh `fix/` `feat/` `chore/` và mở PR, **không tự
   merge, không push `main`**. Anh duyệt bằng nhãn **`duyet-phat-hanh`** trên PR. 22:05 giờ Việt Nam,
   `.github/workflows/phat-hanh-tu-dong.yml` merge các PR có nhãn, CI xanh, gộp được, **không có migration**,
-  rồi gọi `vercel-production.yml` (merge bằng `GITHUB_TOKEN` không tự kích hoạt workflow `push`).
+  rồi VPS tự kéo (`deploy/vps/tu-keo.sh`, mỗi giờ 22:00–06:00).
   PR có file `supabase/migrations/` bị gắn `can-migration` và để nguyên: áp migration rồi merge tay cùng anh,
   trong khung 22:00–07:00. Sau đợt merge: kiểm deploy xanh rồi mới trả lời và đóng phiếu Báo lỗi.
 - Thư đi qua **Brevo**, gửi từ `hello@alumni-mentoring.edu.vn`.
