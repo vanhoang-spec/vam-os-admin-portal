@@ -127,6 +127,7 @@ export async function submitApplicationReviewAction(
     if (!reviewId) return fail("Thiếu review_id.");
     if (!recommendation) return fail("Vui lòng chọn kết quả đề xuất (recommendation).");
 
+    const startedAt = Date.now();
     const result = await submitApplicationReview({
       reviewId,
       adminUserId: adminUser.id,
@@ -139,6 +140,8 @@ export async function submitApplicationReviewAction(
       reviewerNote: String(formData.get("reviewer_note") ?? "").trim() || null
     });
 
+    // Dò lỗi treo khi nộp: thời gian ghi bài. Cặp với dòng "[review-page]" để biết treo ở đâu.
+    console.log("[review-submit]", { reviewId, ok: result.ok, ms: Date.now() - startedAt });
     if (!result.ok) return fail(result.message);
 
     revalidatePath(`/reviews/${reviewId}`);
