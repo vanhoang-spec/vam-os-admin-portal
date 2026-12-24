@@ -7,9 +7,22 @@
  */
 import { vietnamDateKey } from "@/lib/utils";
 
-export const CROSS_GROUP_MIN = 2;
+/** Vượt mức này vẫn được, nhưng phải ghi lý do (Admin và Core Team như nhau). */
 export const CROSS_GROUP_MAX = 4;
 export const CROSS_LONG_WAIT_DAYS = 14;
+
+/** Danh mục của mùa chưa ai sửa; trùng với vam_cross_default_fields() trong database. */
+export const CROSS_DEFAULT_FIELDS = [
+  "Marketing – Truyền thông",
+  "Tài chính – Ngân hàng – Đầu tư",
+  "Kế toán – Kiểm toán",
+  "Data – BI – Phân tích",
+  "Công nghệ – Sản phẩm",
+  "Nhân sự",
+  "Logistics – Supply Chain",
+  "Kinh doanh – Bán hàng",
+  "Chiến lược – Operations"
+] as const;
 
 export const CROSS_GROUP_STATUSES = ["draft", "finalized", "sent", "cancelled"] as const;
 export type CrossGroupStatus = (typeof CROSS_GROUP_STATUSES)[number];
@@ -32,22 +45,30 @@ export type CrossGroupAction = "edit_members" | "edit_field" | "edit_mentor" | "
 
 /**
  * `mailStarted`: đã có ít nhất một thư đi. Gửi được một phần thì nhóm vẫn "Đã chốt" nhưng mã đã tới tay người nhận,
- * nên không xóa được nữa mà chuyển sang hủy.
+ * nên không xóa được nữa mà chuyển sang hủy, và khóa Mentor / lĩnh vực như nhóm đã gửi. Vẫn gửi lại cho người lỗi.
  */
 export function crossGroupActions(status: CrossGroupStatus, mailStarted = false): CrossGroupAction[] {
   if (status === "draft") return ["edit_members", "edit_field", "edit_mentor", "finalize", "delete"];
   if (status === "finalized") {
-    return ["edit_members", "edit_field", "edit_mentor", "send_mail", mailStarted ? "cancel" : "delete"];
+    return mailStarted
+      ? ["edit_members", "send_mail", "cancel"]
+      : ["edit_members", "edit_field", "edit_mentor", "send_mail", "delete"];
   }
   if (status === "sent") return ["edit_members", "cancel"];
   return [];
 }
 
 /** Các điều kiện còn thiếu để chốt; rỗng = chốt được. */
-export function crossFinalizeProblems(group: { memberCount: number; hasMentor: boolean; field: string | null | undefined }): string[] {
+export function crossFinalizeProblems(group: {
+  memberCount: number;
+  hasMentor: boolean;
+  field: string | null | undefined;
+  overLimitReason?: string | null;
+}): string[] {
   const problems: string[] = [];
-  if (group.memberCount < CROSS_GROUP_MIN || group.memberCount > CROSS_GROUP_MAX) {
-    problems.push(`cần ${CROSS_GROUP_MIN} đến ${CROSS_GROUP_MAX} mentee (đang có ${group.memberCount})`);
+  if (group.memberCount < 1) problems.push("chưa có mentee");
+  else if (group.memberCount > CROSS_GROUP_MAX && !group.overLimitReason?.trim()) {
+    problems.push(`quá ${CROSS_GROUP_MAX} mentee mà chưa ghi lý do (đang có ${group.memberCount})`);
   }
   if (!group.hasMentor) problems.push("chưa có Mentor");
   if (!group.field?.trim()) problems.push("chưa chọn lĩnh vực");
@@ -124,13 +145,18 @@ export function suggestCrossFields(members: ReadonlyArray<{ industry: string | n
 
 // ── Lỗi từ database ─────────────────────────────────────────────────────────
 
-export type CrossRpcError = { code: string; message: string; needsQuotaConfirm: boolean };
+export type CrossRpcError = { code: string; message: string; needsQuotaConfirm: boolean; needsOverLimitReason: boolean };
 
 const FALLBACK_ERROR = "Không lưu được thay đổi. Vui lòng tải lại trang rồi thử lại.";
 
 /** Chỉ hiện chữ của lỗi mang tiền tố CROSS_*; lỗi khác có thể lộ tên bảng / ràng buộc nên trả câu chung. */
 export function parseCrossRpcError(error: { message?: string | null } | null | undefined): CrossRpcError {
   const match = /^(CROSS_[A-Z_]+): ([^]+)$/.exec(error?.message ?? "");
-  if (!match) return { code: "UNKNOWN", message: FALLBACK_ERROR, needsQuotaConfirm: false };
-  return { code: match[1], message: match[2], needsQuotaConfirm: match[1] === "CROSS_QUOTA_CONFIRM" };
+  if (!match) return { code: "UNKNOWN", message: FALLBACK_ERROR, needsQuotaConfirm: false, needsOverLimitReason: false };
+  return {
+    code: match[1],
+    message: match[2],
+    needsQuotaConfirm: match[1] === "CROSS_QUOTA_CONFIRM",
+    needsOverLimitReason: match[1] === "CROSS_OVER_LIMIT_REASON"
+  };
 }

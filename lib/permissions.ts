@@ -717,3 +717,8 @@ export function canManageCrossMentoring(role?: string | null) {
 export function canOverrideCrossQuota(role?: string | null) {
   return role === "super_admin" || role === "admin";
 }
+
+/** Thêm / sửa / xóa danh mục lĩnh vực Cross Mentoring: chỉ Admin. */
+export function canManageCrossFields(role?: string | null) {
+  return role === "super_admin" || role === "admin";
+}

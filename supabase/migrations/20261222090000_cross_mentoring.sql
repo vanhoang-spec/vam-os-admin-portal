@@ -1,12 +1,13 @@
 -- VAM00061 giai đoạn 1: Cross Mentoring — bảng và hàm nguyên tử. Chưa có giao diện, form hay mail.
 --
--- CHỈ CỘNG THÊM: 5 bảng + hàm mới, không chạm bảng / dữ liệu đang có.
+-- CHỈ CỘNG THÊM: 6 bảng + hàm mới, không chạm bảng / dữ liệu đang có.
 --
 --   cross_mentee_registrations  mỗi lần Mentee gửi form = một dòng (một nhu cầu)
 --   cross_mentor_registrations  mỗi email một dòng trong một mùa, gửi lại thì cập nhật
 --   cross_groups                nhóm; mã UEHCRM#### chạy chung mọi mùa
 --   cross_group_members         đăng ký nào ở nhóm nào; bỏ ra thì đóng dòng, không xoá
 --   cross_group_logs            lịch sử; giữ lại cả khi nhóm nháp đã xoá
+--   cross_field_lists           danh mục lĩnh vực Admin đã sửa, mỗi mùa một dòng; mùa chưa có dòng = 9 ngành mặc định
 --
 -- MỘT KHOÁ CHUNG cho mọi thao tác ghi nhóm (vam_cross_lock). Mã nhóm, "một đăng ký một nhóm" và hạn mức
 -- mentor đều là phép "đọc rồi mới ghi" trên nhiều dòng; khoá riêng từng thứ thì phải giữ đúng thứ tự khoá ở
@@ -14,9 +15,10 @@
 -- dưới là lưới cuối nếu có ai ghi thẳng vào bảng.
 --
 -- Quyền: chỉ máy chủ (service_role) gọi; từng hàm kiểm lại người thao tác bằng vam084_operator_for_season
--- (admin / core team đang hoạt động và có phạm vi vận hành mùa đó). Vượt hạn mức mentor: chỉ admin trở lên.
+-- (admin / core team đang hoạt động và có phạm vi vận hành mùa đó). Vượt hạn mức mentor và sửa danh
+-- mục lĩnh vực: chỉ admin trở lên.
 --
--- Khu thử (x-vam-sandbox): cả 5 bảng chặn ghi. Cho nhóm thử lấy mã thì mã thật bị nhảy số.
+-- Khu thử (x-vam-sandbox): cả 6 bảng chặn ghi. Cho nhóm thử lấy mã thì mã thật bị nhảy số.
 --
 -- Lỗi nghiệp vụ mang tiền tố CROSS_*: lib/cross-mentoring-core.ts đọc tiền tố để hiện chữ cho người dùng.
 
@@ -113,6 +115,7 @@ create table if not exists public.cross_groups (
     'UEHCRM' || lpad(code_number::text, greatest(4, length(code_number::text)), '0')
   ) stored unique,
   season_id uuid not null references public.seasons(id),
+  -- TÊN ngành tại lúc chọn, không phải khoá ngoại: sửa / xoá danh mục không đổi nhóm đã có.
   field text check (btrim(field) <> '' and char_length(field) <= 200),
   mentor_registration_id uuid references public.cross_mentor_registrations(id),
   status text not null default 'draft' check (status in ('draft', 'finalized', 'sent', 'cancelled')),
@@ -121,6 +124,8 @@ create table if not exists public.cross_groups (
   -- Admin đã đồng ý vượt hạn mức cho đúng mentor đang gán. Đổi mentor thì xoá.
   quota_override_by uuid references public.admin_users(id) on delete set null,
   quota_override_at timestamptz,
+  -- Lý do hiện hành cho việc nhóm quá 4 mentee; về lại 4 thì xoá. Từng lần vượt nằm trong cross_group_logs.
+  over_limit_reason text check (btrim(over_limit_reason) <> ''),
   finalized_at timestamptz,
   -- Lá thư đầu tiên ĐÃ đi (giai đoạn 4 ghi). Gửi được một phần thì nhóm vẫn "Đã chốt" nhưng mã đã tới tay
   -- người nhận: từ lúc này không xoá được nữa, nếu không mã được cấp lại cho nhóm khác.
@@ -176,6 +181,15 @@ create table if not exists public.cross_group_logs (
 );
 create index if not exists cross_group_logs_group_idx on public.cross_group_logs (group_id, id);
 
+-- Một dòng một mùa, cả danh sách trong một cột: thứ tự hiển thị là thứ tự mảng, và Admin xoá ngành mặc định thì
+-- ngành đó không tự mọc lại.
+create table if not exists public.cross_field_lists (
+  season_id uuid primary key references public.seasons(id),
+  names text[] not null check (cardinality(names) > 0 and array_position(names, null) is null),
+  updated_by uuid references public.admin_users(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+
 -- ── RLS + quyền: không policy nào, chỉ máy chủ ──────────────────────────────
 
 alter table public.cross_mentee_registrations enable row level security;
@@ -183,11 +197,12 @@ alter table public.cross_mentor_registrations enable row level security;
 alter table public.cross_groups enable row level security;
 alter table public.cross_group_members enable row level security;
 alter table public.cross_group_logs enable row level security;
+alter table public.cross_field_lists enable row level security;
 
 revoke all on public.cross_mentee_registrations, public.cross_mentor_registrations, public.cross_groups,
-  public.cross_group_members, public.cross_group_logs from public, anon, authenticated, service_role;
+  public.cross_group_members, public.cross_group_logs, public.cross_field_lists from public, anon, authenticated, service_role;
 grant select, insert, update on public.cross_mentee_registrations, public.cross_mentor_registrations,
-  public.cross_group_members to service_role;
+  public.cross_group_members, public.cross_field_lists to service_role;
 grant select, insert, update, delete on public.cross_groups to service_role;
 -- Lịch sử chỉ thêm, không sửa, không xoá từ ứng dụng.
 grant select, insert on public.cross_group_logs to service_role;
@@ -197,6 +212,7 @@ select public.vam_sandbox_attach('public.cross_mentor_registrations', false);
 select public.vam_sandbox_attach('public.cross_groups', false);
 select public.vam_sandbox_attach('public.cross_group_members', false);
 select public.vam_sandbox_attach('public.cross_group_logs', false);
+select public.vam_sandbox_attach('public.cross_field_lists', false);
 
 -- ── Hàm phụ ─────────────────────────────────────────────────────────────────
 
@@ -251,6 +267,56 @@ begin
 end
 $$;
 
+create or replace function public.vam_cross_is_admin(p_actor uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.admin_users where id = p_actor and status = 'active' and role in ('super_admin', 'admin')
+  )
+$$;
+
+-- 9 ngành đúng chữ của hai form đăng ký. Trùng với CROSS_DEFAULT_FIELDS trong lib/cross-mentoring-core.ts.
+create or replace function public.vam_cross_default_fields()
+returns text[]
+language sql
+immutable
+set search_path = ''
+as $$
+  select array[
+    'Marketing – Truyền thông', 'Tài chính – Ngân hàng – Đầu tư', 'Kế toán – Kiểm toán', 'Data – BI – Phân tích',
+    'Công nghệ – Sản phẩm', 'Nhân sự', 'Logistics – Supply Chain', 'Kinh doanh – Bán hàng', 'Chiến lược – Operations'
+  ]
+$$;
+
+create or replace function public.vam_cross_fields(p_season uuid)
+returns text[]
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce((select names from public.cross_field_lists where season_id = p_season), public.vam_cross_default_fields())
+$$;
+
+-- Lĩnh vực chọn MỚI phải có trong danh mục của mùa; giữ nguyên tên đang có thì luôn được, dù đã bị xoá khỏi danh mục.
+create or replace function public.vam_cross_pick_field(p_season uuid, p_field text, p_current text default null)
+returns text
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+  v_field text := nullif(btrim(normalize(p_field, NFC)), '');
+begin
+  if v_field is not null and v_field is distinct from p_current and not (v_field = any (public.vam_cross_fields(p_season))) then
+    raise exception 'CROSS_FIELD_UNKNOWN: Lĩnh vực "%" không có trong danh mục của mùa này. Vui lòng tải lại trang.', v_field;
+  end if;
+  return v_field;
+end
+$$;
+
 -- Khoá chung rồi mới đọc nhóm: đọc trước khi có khoá là đọc trạng thái có thể đã cũ.
 create or replace function public.vam_cross_open_group(p_actor uuid, p_group uuid)
 returns public.cross_groups
@@ -281,6 +347,7 @@ as $$
     'id', g.id, 'code', g.code, 'season_id', g.season_id, 'field', g.field, 'status', g.status,
     'mentor_registration_id', g.mentor_registration_id, 'mentor_name', r.full_name,
     'counted_month', g.counted_month,
+    'over_limit_reason', g.over_limit_reason,
     'members', coalesce((
       select jsonb_agg(jsonb_build_object('registration_id', m.registration_id, 'full_name', q.full_name)
                        order by m.added_at, m.id)
@@ -348,16 +415,12 @@ as $$
 declare
   v_used integer := public.vam_cross_quota_used(p_mentor, public.vam_cross_month(), p_group);
   v_max integer;
-  v_is_admin boolean;
 begin
   select max_groups_per_month into v_max from public.cross_mentor_registrations where id = p_mentor;
   if v_used < v_max then
     return false;
   end if;
-  select exists (
-    select 1 from public.admin_users where id = p_actor and status = 'active' and role in ('super_admin', 'admin')
-  ) into v_is_admin;
-  if not v_is_admin then
+  if not public.vam_cross_is_admin(p_actor) then
     raise exception 'CROSS_QUOTA_FULL: Mentor này đã nhận đủ %/% nhóm trong tháng.', v_used, v_max;
   end if;
   if not coalesce(p_confirm, false) then
@@ -367,7 +430,8 @@ begin
 end
 $$;
 
--- Thêm đăng ký vào nhóm. Chỉ gọi khi đã giữ khoá chung. Trần 4 người do bên gọi kiểm sau khi thêm / bỏ xong.
+-- Thêm đăng ký vào nhóm. Chỉ gọi khi đã giữ khoá chung. Trần 4 người do vam_cross_check_limit kiểm sau khi
+-- thêm / bỏ xong.
 create or replace function public.vam_cross_insert_members(
   p_actor uuid, p_group uuid, p_season uuid, p_registrations uuid[]
 ) returns void
@@ -408,10 +472,39 @@ begin
 end
 $$;
 
+-- Trần 4 mentee: vượt thì phải có lý do. Chỉ gọi khi đã giữ khoá chung và đã thêm / bỏ xong.
+-- p_need_new: lần này có thêm người, nên lý do cũ không dùng lại được. Trả true khi vừa ghi một lý do mới.
+create or replace function public.vam_cross_check_limit(p_group uuid, p_reason text, p_need_new boolean)
+returns boolean
+language plpgsql
+volatile
+set search_path = ''
+as $$
+declare
+  v_reason text := nullif(btrim(p_reason), '');
+  v_count integer;
+begin
+  select count(*) into v_count from public.cross_group_members where group_id = p_group and ended_at is null;
+  if v_count <= 4 then
+    update public.cross_groups set over_limit_reason = null where id = p_group and over_limit_reason is not null;
+    return false;
+  end if;
+  if v_reason is null then
+    if p_need_new then
+      raise exception 'CROSS_OVER_LIMIT_REASON: Nhóm sẽ có % mentee, quá mức 4. Vui lòng ghi lý do.', v_count;
+    end if;
+    return false;
+  end if;
+  update public.cross_groups set over_limit_reason = v_reason where id = p_group;
+  return true;
+end
+$$;
+
 -- ── Hàm máy chủ gọi ─────────────────────────────────────────────────────────
 
 create or replace function public.vam_cross_create_group(
-  p_actor uuid, p_season uuid, p_field text default null, p_registrations uuid[] default '{}'
+  p_actor uuid, p_season uuid, p_field text default null, p_registrations uuid[] default '{}',
+  p_over_limit_reason text default null
 ) returns jsonb
 language plpgsql
 volatile
@@ -420,6 +513,7 @@ as $$
 declare
   v_number integer;
   v_group uuid;
+  v_over boolean;
   v_after jsonb;
 begin
   perform public.vam_cross_assert_operator(p_actor, p_season);
@@ -432,22 +526,25 @@ begin
   ) c where not exists (select 1 from public.cross_groups g where g.code_number = c.n);
 
   insert into public.cross_groups (code_number, season_id, field, created_by)
-    values (v_number, p_season, nullif(btrim(p_field), ''), p_actor)
+    values (v_number, p_season, public.vam_cross_pick_field(p_season, p_field), p_actor)
     returning id into v_group;
   perform public.vam_cross_insert_members(p_actor, v_group, p_season, p_registrations);
-  if (select count(*) from public.cross_group_members where group_id = v_group and ended_at is null) > 4 then
-    raise exception 'CROSS_TOO_MANY: Mỗi nhóm tối đa 4 mentee.';
-  end if;
+  v_over := public.vam_cross_check_limit(v_group, p_over_limit_reason, true);
   v_after := public.vam_cross_group_json(v_group);
   perform public.vam_cross_log(p_actor, v_group, 'create', null, v_after);
+  if v_over then
+    perform public.vam_cross_log(p_actor, v_group, 'over_limit', null, v_after, p_over_limit_reason);
+  end if;
   return v_after;
 end
 $$;
 
--- Thêm và bỏ trong CÙNG một lần gọi: đổi người ở nhóm đang đủ 4 (hoặc đang đúng 2 và đã chốt) không phải đi
--- qua một trạng thái trung gian sai luật.
+-- Thêm và bỏ trong CÙNG một lần gọi: đổi người ở nhóm đang đủ 4 (hoặc đã chốt và chỉ có 1) không phải đi
+-- qua một trạng thái trung gian sai luật. p_reason = lý do BỎ người; p_over_limit_reason = lý do vượt 4. Tách hai
+-- ô để lý do xin rút của một người không lọt thành lý do vượt mức.
 create or replace function public.vam_cross_change_members(
-  p_actor uuid, p_group uuid, p_add uuid[] default '{}', p_remove uuid[] default '{}', p_reason text default null
+  p_actor uuid, p_group uuid, p_add uuid[] default '{}', p_remove uuid[] default '{}', p_reason text default null,
+  p_over_limit_reason text default null
 ) returns jsonb
 language plpgsql
 volatile
@@ -459,7 +556,7 @@ declare
   v_after jsonb;
   v_wanted integer;
   v_removed integer;
-  v_count integer;
+  v_over boolean;
 begin
   v_group := public.vam_cross_open_group(p_actor, p_group);
   if v_group.status = 'cancelled' then
@@ -481,21 +578,20 @@ begin
 
   perform public.vam_cross_insert_members(p_actor, p_group, v_group.season_id, p_add);
 
-  select count(*) into v_count from public.cross_group_members where group_id = p_group and ended_at is null;
-  if v_count > 4 then
-    raise exception 'CROSS_TOO_MANY: Mỗi nhóm tối đa 4 mentee.';
+  if v_group.status <> 'draft' and not exists (
+    select 1 from public.cross_group_members where group_id = p_group and ended_at is null
+  ) then
+    raise exception 'CROSS_TOO_FEW: Nhóm đã chốt phải còn ít nhất 1 mentee. Không gặp nữa thì xóa hoặc hủy nhóm.';
   end if;
-  if v_group.status = 'finalized' and v_count < 2 then
-    raise exception 'CROSS_TOO_FEW: Nhóm đã chốt phải còn ít nhất 2 mentee.';
-  end if;
-  if v_group.status = 'sent' and v_count < 1 then
-    raise exception 'CROSS_TOO_FEW: Nhóm đã gửi mail phải còn ít nhất 1 mentee. Không gặp nữa thì hủy nhóm.';
-  end if;
+  v_over := public.vam_cross_check_limit(p_group, p_over_limit_reason, cardinality(coalesce(p_add, '{}'::uuid[])) > 0);
 
   update public.cross_groups set updated_at = now() where id = p_group;
   v_after := public.vam_cross_group_json(p_group);
   if v_after is distinct from v_before then
     perform public.vam_cross_log(p_actor, p_group, 'change_members', v_before, v_after, p_reason);
+  end if;
+  if v_over then
+    perform public.vam_cross_log(p_actor, p_group, 'over_limit', v_before, v_after, p_over_limit_reason);
   end if;
   return v_after;
 end
@@ -509,14 +605,15 @@ set search_path = ''
 as $$
 declare
   v_group public.cross_groups%rowtype;
-  v_field text := nullif(btrim(p_field), '');
+  v_field text;
   v_before jsonb;
   v_after jsonb;
 begin
   v_group := public.vam_cross_open_group(p_actor, p_group);
-  if v_group.status not in ('draft', 'finalized') then
+  if v_group.status not in ('draft', 'finalized') or v_group.first_mail_at is not null then
     raise exception 'CROSS_BAD_STATUS: Chỉ đổi được lĩnh vực khi nhóm chưa gửi mail.';
   end if;
+  v_field := public.vam_cross_pick_field(v_group.season_id, p_field, v_group.field);
   if v_field is null and v_group.status = 'finalized' then
     raise exception 'CROSS_FIELD_REQUIRED: Nhóm đã chốt phải có lĩnh vực.';
   end if;
@@ -546,7 +643,7 @@ declare
   v_after jsonb;
 begin
   v_group := public.vam_cross_open_group(p_actor, p_group);
-  if v_group.status not in ('draft', 'finalized') then
+  if v_group.status not in ('draft', 'finalized') or v_group.first_mail_at is not null then
     raise exception 'CROSS_BAD_STATUS: Chỉ đổi được Mentor khi nhóm chưa gửi mail.';
   end if;
   v_before := public.vam_cross_group_json(p_group);
@@ -587,7 +684,7 @@ end
 $$;
 
 create or replace function public.vam_cross_finalize_group(
-  p_actor uuid, p_group uuid, p_confirm_over_quota boolean default false
+  p_actor uuid, p_group uuid, p_confirm_over_quota boolean default false, p_over_limit_reason text default null
 ) returns jsonb
 language plpgsql
 volatile
@@ -598,6 +695,7 @@ declare
   v_count integer;
   v_missing text[] := '{}';
   v_over boolean := false;
+  v_over_limit boolean;
   v_before jsonb;
   v_after jsonb;
 begin
@@ -606,8 +704,10 @@ begin
     raise exception 'CROSS_BAD_STATUS: Nhóm không còn ở trạng thái Nháp.';
   end if;
   select count(*) into v_count from public.cross_group_members where group_id = p_group and ended_at is null;
-  if v_count < 2 or v_count > 4 then
-    v_missing := v_missing || format('cần 2 đến 4 mentee (đang có %s)', v_count);
+  if v_count < 1 then
+    v_missing := v_missing || 'chưa có mentee'::text;
+  elsif v_count > 4 and v_group.over_limit_reason is null and btrim(coalesce(p_over_limit_reason, '')) = '' then
+    v_missing := v_missing || format('quá 4 mentee mà chưa ghi lý do (đang có %s)', v_count);
   end if;
   if v_group.mentor_registration_id is null then
     v_missing := v_missing || 'chưa có Mentor'::text;
@@ -634,6 +734,7 @@ begin
   end if;
 
   v_before := public.vam_cross_group_json(p_group);
+  v_over_limit := public.vam_cross_check_limit(p_group, p_over_limit_reason, false);
   update public.cross_groups set
     status = 'finalized',
     finalized_at = now(),
@@ -644,6 +745,9 @@ begin
   where id = p_group;
   v_after := public.vam_cross_group_json(p_group);
   perform public.vam_cross_log(p_actor, p_group, 'finalize', v_before, v_after);
+  if v_over_limit then
+    perform public.vam_cross_log(p_actor, p_group, 'over_limit', v_before, v_after, p_over_limit_reason);
+  end if;
   if v_over then
     perform public.vam_cross_log(p_actor, p_group, 'quota_override', v_before, v_after,
       'Chốt nhóm với Mentor đã đủ số nhóm trong tháng');
@@ -714,6 +818,42 @@ begin
 end
 $$;
 
+-- Thêm, sửa tên, xoá, đổi thứ tự lĩnh vực = gửi lại CẢ danh sách. p_expected là danh sách người sửa đang nhìn thấy:
+-- khác với bản đang lưu nghĩa là người khác vừa sửa, ghi đè sẽ làm mất thay đổi của họ.
+create or replace function public.vam_cross_set_fields(p_actor uuid, p_season uuid, p_names text[], p_expected text[])
+returns text[]
+language plpgsql
+volatile
+set search_path = ''
+as $$
+declare
+  v_names text[];
+begin
+  perform public.vam_cross_assert_operator(p_actor, p_season);
+  if not public.vam_cross_is_admin(p_actor) then
+    raise exception 'CROSS_FORBIDDEN: Chỉ Admin được sửa danh mục lĩnh vực.' using errcode = '42501';
+  end if;
+  perform public.vam_cross_lock();
+  if p_expected is distinct from public.vam_cross_fields(p_season) then
+    raise exception 'CROSS_FIELDS_CHANGED: Danh mục vừa được người khác sửa. Vui lòng tải lại trang rồi sửa lại.';
+  end if;
+  select coalesce(array_agg(btrim(normalize(coalesce(u.name, ''), NFC)) order by u.pos), '{}'::text[]) into v_names
+    from unnest(p_names) with ordinality as u(name, pos);
+  if cardinality(v_names) = 0 then
+    raise exception 'CROSS_FIELDS_INVALID: Danh mục phải còn ít nhất 1 lĩnh vực.';
+  end if;
+  if exists (select 1 from unnest(v_names) as n where n = '' or char_length(n) > 200) then
+    raise exception 'CROSS_FIELDS_INVALID: Tên lĩnh vực không được để trống và tối đa 200 ký tự.';
+  end if;
+  if (select count(distinct lower(n)) from unnest(v_names) as n) <> cardinality(v_names) then
+    raise exception 'CROSS_FIELDS_INVALID: Danh mục có hai lĩnh vực trùng tên.';
+  end if;
+  insert into public.cross_field_lists (season_id, names, updated_by) values (p_season, v_names, p_actor)
+    on conflict (season_id) do update set names = excluded.names, updated_by = excluded.updated_by, updated_at = now();
+  return v_names;
+end
+$$;
+
 -- "Đã nhận / tối đa" tháng này của mọi mentor trong mùa, cho danh sách chọn mentor.
 create or replace function public.vam_cross_mentor_usage(p_season uuid)
 returns table (mentor_registration_id uuid, used integer, max_groups integer)
@@ -749,7 +889,7 @@ declare
   v_count integer := 0;
 begin
   foreach v_table in array array['cross_mentee_registrations', 'cross_mentor_registrations', 'cross_groups',
-                                 'cross_group_members', 'cross_group_logs']
+                                 'cross_group_members', 'cross_group_logs', 'cross_field_lists']
   loop
     if not (select relrowsecurity from pg_class where oid = format('public.%I', v_table)::regclass) then
       raise exception 'SELF_CHECK: % chưa bật RLS', v_table;
@@ -781,8 +921,8 @@ begin
       raise exception 'SELF_CHECK: anon/authenticated còn gọi được %', v_fn;
     end if;
   end loop;
-  if v_count <> 18 then
-    raise exception 'SELF_CHECK: cần 18 hàm vam_cross_*, thấy %', v_count;
+  if v_count <> 24 then
+    raise exception 'SELF_CHECK: cần 24 hàm vam_cross_*, thấy %', v_count;
   end if;
 end
 $check$;

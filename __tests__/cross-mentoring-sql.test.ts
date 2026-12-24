@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import { crossFinalizeProblems, crossGroupCode, crossMonthKey, crossQuota, crossQuotaFullMessage, parseCrossRpcError } from "@/lib/cross-mentoring-core";
+import { CROSS_DEFAULT_FIELDS, crossFinalizeProblems, crossGroupCode, crossMonthKey, crossQuota, crossQuotaFullMessage, parseCrossRpcError } from "@/lib/cross-mentoring-core";
 
 const read = (name: string) => readFileSync(path.resolve("supabase/migrations", name), "utf8");
 const SQL = read("20261222090000_cross_mentoring.sql");
@@ -26,7 +26,7 @@ const INACTIVE = uuid(105);
 
 type Group = {
   id: string; code: string; status: string; field: string | null; mentor_registration_id: string | null;
-  counted_month: string | null; members: { registration_id: string }[]; primary_mentor_conflicts: string[];
+  counted_month: string | null; over_limit_reason: string | null; members: { registration_id: string }[]; primary_mentor_conflicts: string[];
 };
 
 let db: PGlite;
@@ -64,13 +64,19 @@ async function mentor(over: { season?: string; person?: string | null; max?: num
   );
   return id;
 }
-const create = (members: string[] = [], over: { actor?: string; season?: string; field?: string | null } = {}) =>
-  call("vam_cross_create_group", over.actor ?? CORE, over.season ?? S12, over.field === undefined ? "Nhân sự" : over.field, members);
+const create = (members: string[] = [], over: { actor?: string; season?: string; field?: string | null; overLimit?: string } = {}) =>
+  call("vam_cross_create_group", over.actor ?? CORE, over.season ?? S12, over.field === undefined ? "Nhân sự" : over.field, members, over.overLimit ?? null);
 const assign = (group: string, mentorId: string | null, actor = CORE, confirm = false) =>
   call("vam_cross_assign_mentor", actor, group, mentorId, confirm);
-const finalize = (group: string, actor = CORE, confirm = false) => call("vam_cross_finalize_group", actor, group, confirm);
-const change = (group: string, add: string[], remove: string[] = [], reason: string | null = null) =>
-  call("vam_cross_change_members", CORE, group, add, remove, reason);
+const finalize = (group: string, actor = CORE, confirm = false, overLimit: string | null = null) =>
+  call("vam_cross_finalize_group", actor, group, confirm, overLimit);
+const change = (group: string, add: string[], remove: string[] = [], reason: string | null = null, overLimit: string | null = null) =>
+  call("vam_cross_change_members", CORE, group, add, remove, reason, overLimit);
+const mentees = (n: number) => Promise.all(Array.from({ length: n }, () => mentee()));
+const setField = (group: string, field: string) => call("vam_cross_set_field", CORE, group, field);
+const fields = (season = S12) => call<string[]>("vam_cross_fields", season);
+const setFields = (names: (string | null)[], expected: string[], actor = ADMIN, season = S12) =>
+  call<string[]>("vam_cross_set_fields", actor, season, names, expected);
 const cancel = (group: string, reason: string | null, release: boolean | null) =>
   call("vam_cross_cancel_group", CORE, group, reason, release);
 const remove = (group: string) => call("vam_cross_delete_group", CORE, group);
@@ -131,7 +137,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.exec("truncate cross_group_logs, cross_group_members, cross_groups, cross_mentee_registrations, cross_mentor_registrations, matches");
+  await db.exec("truncate cross_field_lists, cross_group_logs, cross_group_members, cross_groups, cross_mentee_registrations, cross_mentor_registrations, matches");
 });
 
 describe("cấp mã", () => {
@@ -172,9 +178,9 @@ describe("cấp mã", () => {
     const defs = await rows<{ name: string; def: string }>(
       `select proname as name, prosrc as def from pg_proc
         where proname in ('vam_cross_create_group','vam_cross_change_members','vam_cross_set_field','vam_cross_assign_mentor',
-                          'vam_cross_finalize_group','vam_cross_cancel_group','vam_cross_delete_group')`
+                          'vam_cross_finalize_group','vam_cross_cancel_group','vam_cross_delete_group','vam_cross_set_fields')`
     );
-    expect(defs).toHaveLength(7);
+    expect(defs).toHaveLength(8);
     for (const { name, def } of defs) expect(def, name).toMatch(/vam_cross_(lock|open_group)\(/);
     // Khoá phải có TRƯỚC khi đọc số trống.
     const createDef = defs.find((d) => d.name === "vam_cross_create_group")!.def;
@@ -205,30 +211,57 @@ describe("thành viên", () => {
 
   it("tạo hỏng thì không để lại nhóm nào", async () => {
     const five = [await mentee(), await mentee(), await mentee(), await mentee(), await mentee()];
-    await expect(create(five)).rejects.toThrow(/CROSS_TOO_MANY/);
+    await expect(create(five)).rejects.toThrow(/CROSS_OVER_LIMIT_REASON/);
     expect(await rows("select 1 from cross_groups")).toEqual([]);
     expect(await rows("select 1 from cross_group_logs")).toEqual([]);
   });
 
-  it("nhóm đủ 4: thêm bị chặn, đổi một lấy một thì được", async () => {
+  it("nhóm đủ 4: thêm mà không ghi lý do bị chặn, đổi một lấy một thì được", async () => {
     const four = [await mentee(), await mentee(), await mentee(), await mentee()];
     const extra = await mentee();
     const group = await create(four);
-    await expect(change(group.id, [extra])).rejects.toThrow(/CROSS_TOO_MANY/);
+    await expect(change(group.id, [extra])).rejects.toThrow(/CROSS_OVER_LIMIT_REASON/);
     const after = await change(group.id, [extra], [four[0]]);
     expect(after.members.map((m) => m.registration_id).sort()).toEqual([...four.slice(1), extra].sort());
     // Người bị bỏ về Chờ gom: vào nhóm khác được.
     expect((await create([four[0]])).members).toHaveLength(1);
   });
 
-  it("đã chốt: còn ít nhất 2 và phải ghi lý do; đã gửi mail: xuống 1 được, xuống 0 không", async () => {
+  it("vượt 4 có lý do: Core Team làm được ở lúc tạo, thêm vào nháp, đã chốt, đã gửi; mỗi lần thêm một lý do vào lịch sử", async () => {
+    const group = await create(await mentees(5), { overLimit: " Cùng nhu cầu " });
+    expect(group.over_limit_reason).toBe("Cùng nhu cầu");
+    await expect(change(group.id, [await mentee()])).rejects.toThrow(/CROSS_OVER_LIMIT_REASON: .* 6 mentee/);
+    await change(group.id, [await mentee()], [], null, "Lần 2");
+    await assign(group.id, await mentor());
+    await finalize(group.id);
+    await expect(change(group.id, [await mentee()], [], null, "  ")).rejects.toThrow(/CROSS_OVER_LIMIT_REASON/);
+    await change(group.id, [await mentee()], [], null, "Lần 3");
+    await markSent(group.id);
+    await expect(change(group.id, [await mentee()])).rejects.toThrow(/CROSS_OVER_LIMIT_REASON/);
+    expect((await change(group.id, [await mentee()], [], null, "Lần 4")).members).toHaveLength(8);
+    expect((await logs(group.id)).filter((l) => l.action === "over_limit").map((l) => [l.actor_id, l.note])).toEqual(
+      ["Cùng nhu cầu", "Lần 2", "Lần 3", "Lần 4"].map((note) => [CORE, note])
+    );
+  });
+
+  it("lý do bỏ người không thay được lý do vượt mức; bỏ bớt thì không hỏi; về 4 là hết hiệu lực lý do cũ", async () => {
+    const group = await create(await mentees(6), { overLimit: "Cùng nhu cầu" });
+    const [a, b] = group.members.map((m) => m.registration_id);
+    await expect(change(group.id, [await mentee()], [a], "Xin rút")).rejects.toThrow(/CROSS_OVER_LIMIT_REASON/);
+    expect((await change(group.id, [], [a])).over_limit_reason).toBe("Cùng nhu cầu");
+    expect((await change(group.id, [], [b])).over_limit_reason).toBeNull();
+    await expect(change(group.id, [a])).rejects.toThrow(/CROSS_OVER_LIMIT_REASON/);
+  });
+
+  it("đã chốt hoặc đã gửi mail: còn ít nhất 1, bỏ người phải ghi lý do", async () => {
     const group = await finalized();
     const [a, b] = group.members.map((m) => m.registration_id);
-    await expect(change(group.id, [], [a], "Xin rút")).rejects.toThrow(/CROSS_TOO_FEW/);
-    await expect(change(group.id, [await mentee()], [a])).rejects.toThrow(/CROSS_REASON_REQUIRED/);
-    await markSent(group.id);
+    await expect(change(group.id, [], [a])).rejects.toThrow(/CROSS_REASON_REQUIRED/);
     expect((await change(group.id, [], [a], "Xin rút")).members).toHaveLength(1);
     await expect(change(group.id, [], [b], "Xin rút")).rejects.toThrow(/CROSS_TOO_FEW/);
+    await markSent(group.id);
+    await expect(change(group.id, [], [b], "Xin rút")).rejects.toThrow(/CROSS_TOO_FEW/);
+    expect((await change(group.id, [a], [b], "Đổi người")).members.map((m) => m.registration_id)).toEqual([a]);
   });
 
   it("mùa khác và hồ sơ đã bị xoá không thêm được; chưa có hồ sơ thì được; nhóm cũ giữ nguyên", async () => {
@@ -251,11 +284,28 @@ describe("thành viên", () => {
 
 describe("chốt nhóm", () => {
   it("báo rõ từng điều kiện thiếu, cùng chữ với màn hình, và giữ Nháp", async () => {
-    const group = await create([await mentee()], { field: null });
-    const problems = crossFinalizeProblems({ memberCount: 1, hasMentor: false, field: null });
+    const group = await create([], { field: null });
+    const problems = crossFinalizeProblems({ memberCount: 0, hasMentor: false, field: null });
     const error = await finalize(group.id).catch((e: Error) => e);
     expect(parseCrossRpcError(error as Error).message).toBe(`Chưa chốt được nhóm: ${problems.join("; ")}.`);
     expect(await rows("select status from cross_groups")).toEqual([{ status: "draft" }]);
+  });
+
+  it("một mentee là chốt được", async () => {
+    const group = await create([await mentee()]);
+    await assign(group.id, await mentor());
+    expect((await finalize(group.id)).status).toBe("finalized");
+  });
+
+  it("quá 4 mà chưa có lý do thì không chốt, kể cả khi thành viên bị ghi thẳng vào bảng; ghi lý do lúc chốt thì được", async () => {
+    const group = await create(await mentees(4));
+    await assign(group.id, await mentor());
+    await db.query("insert into cross_group_members(group_id, registration_id) values ($1, $2)", [group.id, await mentee()]);
+    const problems = crossFinalizeProblems({ memberCount: 5, hasMentor: true, field: "Nhân sự" });
+    const error = await finalize(group.id).catch((e: Error) => e);
+    expect(parseCrossRpcError(error as Error).message).toBe(`Chưa chốt được nhóm: ${problems.join("; ")}.`);
+    expect(await finalize(group.id, CORE, false, "Cùng nhu cầu")).toMatchObject({ status: "finalized", over_limit_reason: "Cùng nhu cầu" });
+    expect((await logs(group.id)).at(-1)).toMatchObject({ action: "over_limit", actor_id: CORE, note: "Cùng nhu cầu" });
   });
 
   it("đủ điều kiện: Đã chốt, tính vào tháng này giờ Việt Nam", async () => {
@@ -356,6 +406,17 @@ describe("hạn mức mentor", () => {
     expect((await usage(m2))[0].used).toBe(0);
   });
 
+  it("đổi sang mentor đã đủ ở nhóm đã chốt: chỉ Admin sau xác nhận; tính vào tháng đổi", async () => {
+    const [m1, m2] = [await mentor(), await mentor()];
+    await finalized(m2);
+    const group = await finalized(m1);
+    await db.query("update cross_groups set counted_month = (counted_month - interval '1 month')::date where id = $1", [group.id]);
+    await expect(assign(group.id, m2, CORE, true)).rejects.toThrow(/CROSS_QUOTA_FULL/);
+    await expect(assign(group.id, m2, ADMIN)).rejects.toThrow(/CROSS_QUOTA_CONFIRM/);
+    expect((await assign(group.id, m2, ADMIN, true)).counted_month).toBe(crossMonthKey(new Date().toISOString()));
+    expect((await usage(m2))[0].used).toBe(2);
+  });
+
   it("giảm số tối đa: nhóm đã chốt giữ nguyên, chỉ khóa nhận thêm", async () => {
     const m = await mentor({ max: 2 });
     const kept = await finalized(m);
@@ -391,10 +452,12 @@ describe("xoá và hủy", () => {
     expect((await create(group.members.map((m) => m.registration_id))).members).toHaveLength(2);
   });
 
-  it("đã có thư đi, dù chưa đủ: không xoá được, hủy được", async () => {
+  it("đã có thư đi, dù chưa đủ: không xoá, không đổi mentor / lĩnh vực, hủy được", async () => {
     const group = await finalized();
     await db.query("update cross_groups set first_mail_at = now() where id = $1", [group.id]);
     await expect(remove(group.id)).rejects.toThrow(/CROSS_BAD_STATUS/);
+    await expect(assign(group.id, await mentor())).rejects.toThrow(/CROSS_BAD_STATUS/);
+    await expect(setField(group.id, "Kế toán – Kiểm toán")).rejects.toThrow(/CROSS_BAD_STATUS/);
     expect((await cancel(group.id, "Không gặp", true)).status).toBe("cancelled");
   });
 
@@ -424,6 +487,53 @@ describe("xoá và hủy", () => {
   });
 });
 
+describe("danh mục lĩnh vực", () => {
+  it("mùa chưa sửa có đúng 9 ngành của form; sửa mùa này không đổi mùa khác", async () => {
+    const defaults = await fields();
+    expect(defaults).toEqual([...CROSS_DEFAULT_FIELDS]);
+    expect(await setFields([" Giáo dục ", ...defaults.slice(1)], defaults)).toEqual(["Giáo dục", ...defaults.slice(1)]);
+    expect((await fields())[0]).toBe("Giáo dục");
+    expect(await fields(S11)).toEqual(defaults);
+  });
+
+  it("xóa ngành: nhóm cũ giữ tên và vẫn chốt được, nhóm mới không chọn được nữa", async () => {
+    const [old, again] = [await create([await mentee()]), await create()];
+    const defaults = await fields();
+    await setFields(defaults.filter((f) => f !== "Nhân sự"), defaults);
+    expect((await setField(old.id, "Nhân sự")).field).toBe("Nhân sự");
+    await assign(old.id, await mentor());
+    expect(await finalize(old.id)).toMatchObject({ status: "finalized", field: "Nhân sự" });
+    await setField(again.id, "Kế toán – Kiểm toán");
+    await expect(setField(again.id, "Nhân sự")).rejects.toThrow(/CROSS_FIELD_UNKNOWN/);
+    await expect(create()).rejects.toThrow(/CROSS_FIELD_UNKNOWN/);
+  });
+
+  it("chỉ Admin có quyền ở mùa đó sửa được", async () => {
+    const defaults = await fields();
+    for (const actor of [CORE, SUPPORT, INACTIVE]) {
+      await expect(setFields(["A"], defaults, actor)).rejects.toThrow(/CROSS_FORBIDDEN/);
+    }
+    await db.query("delete from admin_scope_access where user_id = $1 and season_id = $2", [ADMIN, S11]);
+    try {
+      await expect(setFields(["A"], defaults, ADMIN, S11)).rejects.toThrow(/CROSS_FORBIDDEN/);
+    } finally {
+      await db.query("insert into admin_scope_access values ($1, 'active', $2, 'operations')", [ADMIN, S11]);
+    }
+    expect(await rows("select 1 from cross_field_lists")).toEqual([]);
+  });
+
+  it("sửa trên bản cũ, để trống, trùng tên hoặc xóa hết: báo lỗi, không ghi", async () => {
+    const defaults = await fields();
+    await setFields(["A", "B"], defaults);
+    await expect(setFields(["C"], defaults)).rejects.toThrow(/CROSS_FIELDS_CHANGED/);
+    // "é" gõ hai kiểu Unicode vẫn là một tên.
+    for (const bad of [[], ["A", " "], ["A", null], ["A", "a"], ["Cà phé", "Cà phé".normalize("NFD")]]) {
+      await expect(setFields(bad, ["A", "B"])).rejects.toThrow(/CROSS_FIELDS_INVALID/);
+    }
+    expect(await fields()).toEqual(["A", "B"]);
+  });
+});
+
 describe("quyền", () => {
   it("support, tài khoản khóa, core team của mùa khác bị từ chối và không ghi gì", async () => {
     for (const actor of [SUPPORT, INACTIVE, CORE_S11_ONLY, uuid(999)]) {
@@ -439,6 +549,7 @@ describe("quyền", () => {
     for (const [role, sql] of [
       ["anon", "select * from cross_mentee_registrations"],
       ["authenticated", "select * from cross_groups"],
+      ["authenticated", "select * from cross_field_lists"],
       ["authenticated", `select vam_cross_mentor_usage('${S12}')`],
       ["service_role", "update cross_group_logs set note = 'x'"],
       ["service_role", "delete from cross_group_logs"]

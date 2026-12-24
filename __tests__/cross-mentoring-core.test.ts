@@ -12,7 +12,7 @@ import {
   parseCrossRpcError,
   suggestCrossFields
 } from "@/lib/cross-mentoring-core";
-import { canManageCrossMentoring, canOverrideCrossQuota } from "@/lib/permissions";
+import { canManageCrossFields, canManageCrossMentoring, canOverrideCrossQuota } from "@/lib/permissions";
 
 describe("mã nhóm và thao tác theo trạng thái", () => {
   it("mã đệm 4 chữ số, quá 9999 không bị cắt", () => {
@@ -27,16 +27,18 @@ describe("mã nhóm và thao tác theo trạng thái", () => {
     expect(crossGroupActions("cancelled")).toEqual([]);
   });
 
-  it("đã có thư đi mà chưa đủ: hủy, không xóa", () => {
+  it("đã có thư đi mà chưa đủ: hủy chứ không xóa, khóa Mentor và lĩnh vực, vẫn gửi lại được", () => {
     const actions = crossGroupActions("finalized", true);
-    expect(actions).toContain("cancel");
-    expect(actions).not.toContain("delete");
+    expect(actions).toEqual(["edit_members", "send_mail", "cancel"]);
   });
 
   it("báo đủ mọi điều kiện còn thiếu khi chốt", () => {
-    expect(crossFinalizeProblems({ memberCount: 1, hasMentor: false, field: " " })).toHaveLength(3);
-    expect(crossFinalizeProblems({ memberCount: 5, hasMentor: true, field: "Nhân sự" })).toEqual(["cần 2 đến 4 mentee (đang có 5)"]);
-    for (const memberCount of [2, 3, 4]) {
+    expect(crossFinalizeProblems({ memberCount: 0, hasMentor: false, field: " " })).toHaveLength(3);
+    expect(crossFinalizeProblems({ memberCount: 5, hasMentor: true, field: "Nhân sự", overLimitReason: " " })).toEqual([
+      "quá 4 mentee mà chưa ghi lý do (đang có 5)"
+    ]);
+    expect(crossFinalizeProblems({ memberCount: 5, hasMentor: true, field: "Nhân sự", overLimitReason: "Cùng nhu cầu" })).toEqual([]);
+    for (const memberCount of [1, 2, 3, 4]) {
       expect(crossFinalizeProblems({ memberCount, hasMentor: true, field: "Nhân sự" })).toEqual([]);
     }
   });
@@ -86,6 +88,10 @@ describe("hạn mức mentor", () => {
   });
 });
 
+it("danh mục lĩnh vực: chỉ Admin sửa", () => {
+  expect(["super_admin", "admin", "core_team", "viewer", null].map(canManageCrossFields)).toEqual([true, true, false, false, false]);
+});
+
 describe("gợi ý lĩnh vực và lỗi", () => {
   it("ngành nhiều người chọn lên trước", () => {
     expect(suggestCrossFields([{ industry: "Nhân sự" }, { industry: "Marketing" }, { industry: null }, { industry: "Marketing" }]))
@@ -94,8 +100,9 @@ describe("gợi ý lĩnh vực và lỗi", () => {
 
   it("chỉ hiện lỗi nghiệp vụ, lỗi database khác không lộ ra", () => {
     expect(parseCrossRpcError({ message: "CROSS_QUOTA_CONFIRM: Vẫn gán?" })).toEqual({
-      code: "CROSS_QUOTA_CONFIRM", message: "Vẫn gán?", needsQuotaConfirm: true
+      code: "CROSS_QUOTA_CONFIRM", message: "Vẫn gán?", needsQuotaConfirm: true, needsOverLimitReason: false
     });
+    expect(parseCrossRpcError({ message: "CROSS_OVER_LIMIT_REASON: x" }).needsOverLimitReason).toBe(true);
     const other = parseCrossRpcError({ message: 'duplicate key violates "cross_groups_code_key"' });
     expect(other.code).toBe("UNKNOWN");
     expect(other.message).not.toContain("cross_groups");
