@@ -209,6 +209,11 @@ export const PENDING_PRODUCTION_MIGRATION_RPCS: readonly string[] = [
   // Mã thành viên UEH: admin cấp và sửa tay — migration 20261101200000_ma_thanh_vien_ueh.sql, đã có trên Production.
   "vam124_assign_member_code",
   "vam124_set_member_code",
+  // Cross Mentoring giai đoạn 2 (VAM00061): form công khai ghi câu trả lời + đăng ký trong một giao dịch; nhãn Chờ
+  // lâu / hồ sơ của mentee — migration 20261224090000_cross_nhan_dang_ky.sql (chạy sau 20261222090000), phải áp
+  // Production TRƯỚC khi merge.
+  "vam_cross_submit_registration",
+  "vam_cross_mentee_states",
   // Form tùy chỉnh ↔ Sự kiện (VAM00008): ghi đăng ký / câu trả lời dưới khoá chỗ — migration
   // 20261030120000_form_su_kien.sql, phải dán Production TRƯỚC khi merge.
   "vam_custom_form_event_register",
