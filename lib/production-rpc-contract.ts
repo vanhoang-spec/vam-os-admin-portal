@@ -195,10 +195,6 @@ export const PRODUCTION_PROVIDED_RPCS: readonly string[] = [
  *             20260905140900_s12_withdrawn_application_quarantine_restore.sql (NOT applied)
  */
 export const PENDING_PRODUCTION_MIGRATION_RPCS: readonly string[] = [
-  // VAM00058 đợt 2 khu thử — 20261218090000_sandbox_guard.sql + 20261218100000_sandbox_testers.sql,
-  // dán Production TRƯỚC khi merge. Code chịu được khi chưa có (status hỏng → khu thử tắt, không lọc).
-  "vam_sandbox_status",
-  "vam_sandbox_reset",
   // VAM00057 đợt 2: hỏi đã áp migration nới merge_values của lô custom chưa — migration
   // 20261217210000_mail_merge_values_tuy_chinh.sql. Chưa áp thì mã tự tắt ánh xạ (lỗi rpc = chưa bật).
   "email_custom_merge_values_enabled",
