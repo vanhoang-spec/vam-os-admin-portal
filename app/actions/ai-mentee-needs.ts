@@ -46,10 +46,13 @@ export async function scanMenteeNeedsAction(_prev: MenteeNeedsScanState, formDat
   try {
     const out = await runMenteeNeedsScan(supabaseMenteeNeedsDeps(db), { seasonId, seasonLabel: label, actorId: actor.id });
     revalidatePath("/ai/nhu-cau-mentee");
-    const more = out.remaining > 0 ? ` Còn ${out.remaining} hồ sơ chưa quét (vượt trần mỗi lần) — bấm Quét lần nữa.` : "";
-    return { message: `Đã quét ${out.newLabeled} hồ sơ mới (${label}).${more}` };
+    const parts = [`Đã phân tích ${out.newProfiles} hồ sơ và ${out.newRecaps} recap (${label}), đã cập nhật Insight.`];
+    if (out.failed > 0) parts.push(`${out.failed} mục AI chưa đọc được, lần quét sau sẽ làm lại.`);
+    if (out.failedGroups > 0) parts.push(`${out.failedGroups} nhóm chưa tổng hợp được Insight do AI lỗi.`);
+    if (out.remaining > 0) parts.push(`Còn ${out.remaining} hồ sơ / recap chưa phân tích — bấm Quét lần nữa.`);
+    return { message: parts.join(" ") };
   } catch (error) {
-    if (error instanceof MissingTableError) return { error: "Chưa áp migration bảng lưu kết quả (ai_need_labels / ai_need_scans)." };
+    if (error instanceof MissingTableError) return { error: "Cơ sở dữ liệu chưa được cập nhật cho công cụ này (thiếu migration ai_need_signals)." };
     if (error instanceof AiError) {
       if (error.detail) console.error(`[AI nhu cầu] ${error.code}:`, error.detail.slice(0, 500));
       return { error: aiErrorMessage(error.code) };
