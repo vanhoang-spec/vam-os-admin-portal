@@ -4,7 +4,6 @@ import { getCurrentAdminUser } from "@/lib/admin-auth";
 import { canManageWorkflow } from "@/lib/auth-constants";
 import { getAdminCorrectionData, type AdminActionItem, type AdminDataIssue } from "@/lib/admin-corrections";
 import { canManageUsers } from "@/lib/permissions";
-import { canUseMentorPreview } from "@/lib/mentor-preview-core";
 import { displayText, formatDate } from "@/lib/utils";
 import { SEASON_CONFIG } from "@/lib/season-config";
 import { ActionItemUpdateForm, CreateIssueActionForm, EditRecapInlineForm, QuickResolveForm } from "./admin-correction-forms";
@@ -241,12 +240,6 @@ export default async function AdminCorrectionPage(props: { searchParams?: Promis
         <Link href="/admin?tab=follow-up" className={tabClass(tab === "follow-up")}>Hỗ trợ follow-up</Link>
         {canManageUserAccounts ? (
           <Link href="/admin/users" className="rounded-md border border-vam-line bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Tài khoản</Link>
-        ) : null}
-        {canUseMentorPreview(adminUser?.role) ? (
-          <>
-          <Link href="/admin/xem-nhu-mentor" className="rounded-md border border-vam-line bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Xem như Mentor</Link>
-          <Link href="/admin/khu-thu" className="rounded-md border border-vam-line bg-white px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50">Khu thử vai Mentor</Link>
-          </>
         ) : null}
       </div>
 

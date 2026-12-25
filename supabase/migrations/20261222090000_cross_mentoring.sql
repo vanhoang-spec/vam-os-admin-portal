@@ -18,8 +18,6 @@
 -- (admin / core team đang hoạt động và có phạm vi vận hành mùa đó). Vượt hạn mức mentor và sửa danh
 -- mục lĩnh vực: chỉ admin trở lên.
 --
--- Khu thử (x-vam-sandbox): cả 6 bảng chặn ghi. Cho nhóm thử lấy mã thì mã thật bị nhảy số.
---
 -- Lỗi nghiệp vụ mang tiền tố CROSS_*: lib/cross-mentoring-core.ts đọc tiền tố để hiện chữ cho người dùng.
 
 begin;
@@ -29,9 +27,6 @@ set local statement_timeout = '60s';
 
 do $preflight$
 begin
-  if to_regprocedure('public.vam_sandbox_attach(regclass, boolean)') is null then
-    raise exception 'PREREQ_MISSING: cần migration 20261218090000 (vam_sandbox_attach)';
-  end if;
   if to_regprocedure('public.vam084_operator_for_season(uuid, uuid)') is null then
     raise exception 'PREREQ_MISSING: không thấy vam084_operator_for_season';
   end if;
@@ -207,13 +202,6 @@ grant select, insert, update, delete on public.cross_groups to service_role;
 -- Lịch sử chỉ thêm, không sửa, không xoá từ ứng dụng.
 grant select, insert on public.cross_group_logs to service_role;
 
-select public.vam_sandbox_attach('public.cross_mentee_registrations', false);
-select public.vam_sandbox_attach('public.cross_mentor_registrations', false);
-select public.vam_sandbox_attach('public.cross_groups', false);
-select public.vam_sandbox_attach('public.cross_group_members', false);
-select public.vam_sandbox_attach('public.cross_group_logs', false);
-select public.vam_sandbox_attach('public.cross_field_lists', false);
-
 -- ── Hàm phụ ─────────────────────────────────────────────────────────────────
 
 create or replace function public.vam_cross_mark_profile()
@@ -362,7 +350,7 @@ as $$
        where m.group_id = g.id and m.ended_at is null
          and exists (
            select 1 from public.matches x
-            where x.season_id = g.season_id and x.status = 'active' and not x.is_sandbox
+            where x.season_id = g.season_id and x.status = 'active'
               and x.mentee_person_id = q.person_id and x.mentor_person_id = r.person_id
          )), '[]'::jsonb)
   )
@@ -901,9 +889,6 @@ begin
     if not has_table_privilege('service_role', 'public.' || v_table, 'select')
        or not has_table_privilege('service_role', 'public.' || v_table, 'insert') then
       raise exception 'SELF_CHECK: máy chủ chưa đọc/ghi được %', v_table;
-    end if;
-    if not exists (select 1 from pg_trigger where tgrelid = format('public.%I', v_table)::regclass and tgname = 'zz_vam_sandbox_deny') then
-      raise exception 'SELF_CHECK: % chưa gắn khu thử', v_table;
     end if;
   end loop;
   if has_table_privilege('service_role', 'public.cross_group_logs', 'update, delete') then

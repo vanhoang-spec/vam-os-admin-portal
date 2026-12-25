@@ -23,20 +23,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const headerValues = new Map<string, string>();
 
 vi.mock("next/headers", () => ({
-  headers: vi.fn(async () => ({ get: (name: string) => headerValues.get(name.toLowerCase()) ?? null })),
-  cookies: vi.fn(async () => ({ has: () => false, get: () => undefined }))
+  headers: vi.fn(async () => ({ get: (name: string) => headerValues.get(name.toLowerCase()) ?? null }))
 }));
-vi.mock("@/lib/mentor-preview", () => ({ getActiveMentorPreview: vi.fn(async () => null) }));
 vi.mock("@/components/app-shell", () => ({
   AppShell: vi.fn(() => createElement("div", null, "KHUNG-BAN-TO-CHUC"))
 }));
 vi.mock("@/lib/admin-auth", () => ({ getCurrentAdminUser: vi.fn(async () => null) }));
 vi.mock("@/components/preview-environment-banner", () => ({ PreviewEnvironmentBanner: () => null }));
 vi.mock("@/components/participant-shell", () => ({ ParticipantShell: vi.fn(() => null) }));
-vi.mock("@/lib/participant-person", () => ({
-  getParticipantDisplayName: vi.fn(async () => null),
-  getPersonDisplayName: vi.fn(async () => null)
-}));
+vi.mock("@/lib/participant-person", () => ({ getParticipantDisplayName: vi.fn(async () => null) }));
 vi.mock("../app/globals.css", () => ({}));
 
 import RootLayout from "@/app/layout";
