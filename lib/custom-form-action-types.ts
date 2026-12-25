@@ -44,6 +44,12 @@ export type CustomFormSavePayload = {
   bannerPath?: string;
   logoPath?: string;
   logoPosition?: string;
+  /** Nhận đăng ký Cross Mentoring (VAM00061): "mentee" / "mentor", hoặc chuỗi rỗng = form thường. */
+  crossRole?: string;
+  crossSeasonId?: string;
+  /** "Chỉ nhận đăng ký khớp thông tin trong VAM". */
+  crossMatchProfile?: boolean;
+  crossMap?: Record<string, string>;
 };
 
 export type FormImageUploadResult = { ok: true; path: string; signedUrl: string } | { ok: false; message: string };

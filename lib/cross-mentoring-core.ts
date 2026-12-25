@@ -99,6 +99,18 @@ export function crossRegistrationState(
   return waited > CROSS_LONG_WAIT_DAYS * DAY_MS ? "long_waiting" : "waiting";
 }
 
+export type CrossProfileState = "linked" | "none" | "deleted";
+export const CROSS_PROFILE_STATE_LABELS: Record<CrossProfileState, string> = {
+  linked: "Có hồ sơ",
+  none: "Chưa có hồ sơ",
+  deleted: "Hồ sơ đã xóa"
+};
+
+export function crossProfileState(registration: { personId: string | null; hadProfile: boolean }): CrossProfileState {
+  if (registration.personId) return "linked";
+  return registration.hadProfile ? "deleted" : "none";
+}
+
 /** Chọn được cho nhóm mới: chưa nằm nhóm nào (kể cả nháp) và hồ sơ chưa bị xoá khỏi hệ thống. */
 export function canPickCrossRegistration(registration: {
   groupStatus: CrossGroupStatus | null;

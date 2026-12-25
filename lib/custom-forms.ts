@@ -40,6 +40,8 @@ import {
   type LogoPosition
 } from "@/lib/custom-form-core";
 import { KNOWN_PERSON_MESSAGE, isKnownPerson } from "@/lib/custom-form-gate";
+import { crossFormProblem, crossFreeOptionFields, crossRoleOf, resolveCrossMap, type CrossFormSettings } from "@/lib/cross-form-core";
+import { submitCrossForm } from "@/lib/cross-form";
 import { checkLinkableEvent, listDuplicateFlags, listLinkableEvents, submitEventLinkedForm, EVENT_FORM_MESSAGES, type DuplicateFlag, type LinkableEvent } from "@/lib/custom-form-event";
 import { sampleMentorAnswerRows } from "@/lib/custom-form-mentor-core";
 import { forwardAfterSubmit, listMentorSends, sweepOneForm, type MentorSendView } from "@/lib/custom-form-mentor";
@@ -48,7 +50,7 @@ import { DAILY_EMAIL_LIMIT, QUOTA_WINDOW_MS } from "@/lib/email-quota-core";
 import { parseVietnamDateTime } from "@/lib/event-datetime";
 import { countSentInWindow } from "@/lib/mentee-invite-dispatch";
 import { readAllPages } from "@/lib/paged-read";
-import { canManageCustomForms } from "@/lib/permissions";
+import { canManageCrossMentoring, canManageCustomForms } from "@/lib/permissions";
 import { getSupabaseServiceRoleClient } from "@/lib/supabase-server";
 
 type Row = Record<string, any>;
@@ -57,9 +59,10 @@ type ServiceClient = NonNullable<ReturnType<typeof getSupabaseServiceRoleClient>
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SAFE_ERROR = "Hệ thống đang bận, thử lại sau ít phút.";
 const FORM_COLUMNS =
-  "id,public_code,title,description,program_id,status,opens_at,closes_at,thank_you,one_per_email,auto_reply,auto_reply_subject,auto_reply_body,fields,event_id,event_link_type,registration_limit,require_known_person,theme_color,banner_path,logo_path,logo_position,mentor_forward,mentor_forward_subject,mentor_forward_body,mentor_forward_since,created_at,updated_at";
+  "id,public_code,title,description,program_id,status,opens_at,closes_at,thank_you,one_per_email,auto_reply,auto_reply_subject,auto_reply_body,fields,event_id,event_link_type,registration_limit,require_known_person,theme_color,banner_path,logo_path,logo_position,mentor_forward,mentor_forward_subject,mentor_forward_body,mentor_forward_since,cross_role,cross_season_id,cross_match_profile,cross_map,created_at,updated_at";
 
 export type ProgramOption = { id: string; name: string };
+export type SeasonOption = { id: string; code: string; name: string };
 
 export type CustomFormDetail = {
   id: string;
@@ -96,6 +99,8 @@ export type CustomFormDetail = {
   mentorForwardBody: string;
   /** Mốc bật: câu trả lời trước mốc này không bao giờ được gửi. */
   mentorForwardSince: string | null;
+  /** Nhận đăng ký Cross Mentoring (VAM00061); null = form thường. */
+  cross: CrossFormSettings | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -109,6 +114,12 @@ function log(message: string, error?: unknown) {
 }
 
 const logoPositionOf = (value: unknown): LogoPosition => (value === "center" || value === "right" ? value : "left");
+
+function crossOf(row: Row): CrossFormSettings | null {
+  const role = crossRoleOf(row.cross_role);
+  if (!role || !row.cross_season_id) return null;
+  return { role, seasonId: String(row.cross_season_id), matchProfile: row.cross_match_profile === true, map: (row.cross_map ?? {}) as CrossFormSettings["map"] };
+}
 
 function toDetail(row: Row): CustomFormDetail {
   const status = String(row.status);
@@ -139,18 +150,19 @@ function toDetail(row: Row): CustomFormDetail {
     mentorForwardSubject: String(row.mentor_forward_subject ?? ""),
     mentorForwardBody: String(row.mentor_forward_body ?? ""),
     mentorForwardSince: row.mentor_forward_since ?? null,
+    cross: crossOf(row),
     createdAt: String(row.created_at ?? ""),
     updatedAt: String(row.updated_at ?? "")
   };
 }
 
 /** Người đang bấm có được vận hành form không. null = không (fail-closed). */
-async function operator(): Promise<{ client: ServiceClient; adminId: string; adminEmail: string } | null> {
+async function operator(): Promise<{ client: ServiceClient; adminId: string; adminEmail: string; canCross: boolean } | null> {
   const admin = await getCurrentAdminUser();
   if (!admin || admin.status !== "active" || !canManageCustomForms(admin.role)) return null;
   const client = getSupabaseServiceRoleClient();
   if (!client) return null;
-  return { client, adminId: String(admin.id), adminEmail: String(admin.email ?? "").trim() };
+  return { client, adminId: String(admin.id), adminEmail: String(admin.email ?? "").trim(), canCross: canManageCrossMentoring(admin.role) };
 }
 
 export async function canOperateCustomForms(): Promise<boolean> {
@@ -163,6 +175,15 @@ async function readPrograms(client: ServiceClient): Promise<ProgramOption[]> {
   return ((data ?? []) as Row[])
     .map((p) => ({ id: String(p.id), name: String(p.name ?? p.code ?? "") }))
     .sort((a, b) => a.name.localeCompare(b.name, "vi"));
+}
+
+/** Mùa để chọn ở phần Cross Mentoring, mùa mới nhất trước. */
+async function readSeasons(client: ServiceClient): Promise<SeasonOption[]> {
+  const { data, error } = await client.from("seasons").select("id,code,name").limit(100);
+  if (error) throw error;
+  return ((data ?? []) as Row[])
+    .map((s) => ({ id: String(s.id), code: String(s.code ?? ""), name: String(s.name ?? s.code ?? "") }))
+    .sort((a, b) => b.code.localeCompare(a.code, "vi", { numeric: true }));
 }
 
 async function countResponses(client: ServiceClient, formId: string): Promise<number> {
@@ -181,6 +202,7 @@ async function readForm(client: ServiceClient, id: string): Promise<CustomFormDe
 export type FormsResult<T> = { ok: true; data: T } | { ok: false; message: string };
 
 const DENIED = "Bạn không có quyền dùng Form tùy chỉnh.";
+const CROSS_DENIED = "Form này nhận đăng ký Cross Mentoring: chỉ Admin và Core Team sửa hoặc mở / đóng được.";
 
 /** Danh sách form, mới tạo nhất trước, kèm số câu trả lời của từng form. */
 export async function listCustomForms(): Promise<FormsResult<{ forms: CustomFormSummary[]; programs: ProgramOption[] }>> {
@@ -213,6 +235,8 @@ export async function getCustomFormForEdit(
     events: Array<LinkableEvent & { blocker: string | null }>;
     bannerUrl: string;
     logoUrl: string;
+    seasons: SeasonOption[];
+    canCross: boolean;
   }>
 > {
   const op = await operator();
@@ -220,13 +244,14 @@ export async function getCustomFormForEdit(
   try {
     const form = await readForm(op.client, id);
     if (!form) return { ok: false, message: "Không tìm thấy form." };
-    const [programs, responseCount, events, images] = await Promise.all([
+    const [programs, responseCount, events, images, seasons] = await Promise.all([
       readPrograms(op.client),
       countResponses(op.client, form.id),
       listLinkableEvents(op.client, form.eventId),
-      linkXemAnhForm(form.id, [form.bannerPath, form.logoPath])
+      linkXemAnhForm(form.id, [form.bannerPath, form.logoPath]),
+      readSeasons(op.client)
     ]);
-    return { ok: true, data: { form, programs, responseCount, events, bannerUrl: images[0], logoUrl: images[1] } };
+    return { ok: true, data: { form, programs, responseCount, events, bannerUrl: images[0], logoUrl: images[1], seasons, canCross: op.canCross } };
   } catch (error) {
     log("load failed", error);
     return { ok: false, message: SAFE_ERROR };
@@ -290,6 +315,22 @@ export async function saveCustomForm(id: string, payload: CustomFormSavePayload)
   if (!settingsParsed.ok) return { ok: false, message: settingsParsed.error };
   const fields = fieldsParsed.fields;
   const settings = settingsParsed.settings;
+  const crossRole = crossRoleOf(input.crossRole);
+  const crossSeasonId = String(input.crossSeasonId ?? "").trim();
+  const cross: CrossFormSettings | null = crossRole
+    ? { role: crossRole, seasonId: crossSeasonId, matchProfile: input.crossMatchProfile === true, map: resolveCrossMap(fields, crossRole, input.crossMap) }
+    : null;
+  if (cross) {
+    if (!op.canCross) return { ok: false, message: CROSS_DENIED };
+    if (!UUID.test(cross.seasonId)) return { ok: false, message: "Chọn mùa cho form Cross Mentoring." };
+    if (settings.eventId) return { ok: false, message: "Form nhận đăng ký Cross Mentoring không gắn sự kiện được: bỏ một trong hai." };
+    if (settings.mentorForward) return { ok: false, message: "Form nhận đăng ký Cross Mentoring không dùng “Tự động gửi Submission cho Mentor” được: tắt tùy chọn này." };
+    // Vai quyết định luật gửi lại: mentor gửi lại là cập nhật, mentee mỗi lần gửi là một nhu cầu.
+    settings.onePerEmail = cross.role === "mentor";
+    settings.requireKnownPerson = false;
+    const problem = crossFormProblem(fields, cross);
+    if (problem) return { ok: false, message: problem };
+  }
   const bannerPath = String(input.bannerPath ?? "").trim() || null;
   const logoPath = String(input.logoPath ?? "").trim() || null;
   if ((bannerPath && !isFormImagePath(id, bannerPath, "banner")) || (logoPath && !isFormImagePath(id, logoPath, "logo"))) {
@@ -300,9 +341,17 @@ export async function saveCustomForm(id: string, payload: CustomFormSavePayload)
   try {
     const current = await readForm(op.client, id);
     if (!current) return { ok: false, message: "Không tìm thấy form." };
+    if (current.cross && !op.canCross) return { ok: false, message: CROSS_DENIED };
+    if (cross && cross.seasonId !== current.cross?.seasonId && !(await readSeasons(op.client)).some((s) => s.id === cross.seasonId)) {
+      return { ok: false, message: "Không tìm thấy mùa đã chọn cho Cross Mentoring." };
+    }
     if ((await countResponses(op.client, current.id)) > 0) {
-      const locked = checkLockedChanges(current.fields, fields);
+      const locked = checkLockedChanges(current.fields, fields, crossFreeOptionFields(fields, cross));
       if (locked) return { ok: false, message: locked };
+      // Câu trả lời đã nhận nằm trong đăng ký của mùa / vai cũ; gắn muộn thì câu trả lời cũ không có đăng ký.
+      if ((current.cross?.role ?? null) !== (cross?.role ?? null) || (current.cross?.seasonId ?? null) !== (cross?.seasonId ?? null)) {
+        return { ok: false, message: "Form đã có câu trả lời nên không đổi vai hay mùa Cross Mentoring được nữa. Mùa khác thì tạo form mới." };
+      }
       // Người đã điền đang nằm trong danh sách của sự kiện cũ: đổi sự kiện là tách họ khỏi chỗ đã giữ.
       if ((current.eventId ?? null) !== settings.eventId) {
         return { ok: false, message: "Form đã có câu trả lời — không đổi hay bỏ sự kiện liên kết được nữa." };
@@ -347,6 +396,15 @@ export async function saveCustomForm(id: string, payload: CustomFormSavePayload)
         mentor_forward_body: settings.mentorForwardBody,
         // Mốc tính lại mỗi lần bật: câu trả lời nhận trong lúc tắt không được gửi khi bật lại.
         mentor_forward_since: settings.mentorForward ? (current.mentorForward ? current.mentorForwardSince : new Date().toISOString()) : null,
+        // Form thường không chạm các cột này.
+        ...(cross || current.cross
+          ? {
+              cross_role: cross?.role ?? null,
+              cross_season_id: cross?.seasonId ?? null,
+              cross_match_profile: cross?.matchProfile ?? false,
+              cross_map: cross?.map ?? {}
+            }
+          : {}),
         updated_by: op.adminId,
         updated_at: new Date().toISOString()
       })
@@ -383,8 +441,10 @@ export async function setCustomFormStatus(id: string, status: string): Promise<C
   try {
     const current = await readForm(op.client, id);
     if (!current) return { ok: false, message: "Không tìm thấy form." };
+    if (current.cross && !op.canCross) return { ok: false, message: CROSS_DENIED };
     if (status === "published") {
-      const blocker = publishBlocker(current.fields) ?? checkDefinitionRules(current.fields, current);
+      const blocker =
+        publishBlocker(current.fields) ?? checkDefinitionRules(current.fields, current) ?? (current.cross ? crossFormProblem(current.fields, current.cross) : null);
       if (blocker) return { ok: false, message: blocker };
     }
     if (status === "draft" && (await countResponses(op.client, current.id)) > 0) {
@@ -545,7 +605,7 @@ export type PublicCustomForm =
 async function readPublicRow(client: ServiceClient, code: string): Promise<Row | null> {
   const { data, error } = await client
     .from("custom_forms")
-    .select("id,title,description,status,opens_at,closes_at,thank_you,one_per_email,auto_reply,auto_reply_subject,auto_reply_body,fields,event_id,event_link_type,registration_limit,require_known_person,theme_color,banner_path,logo_path,logo_position,mentor_forward,mentor_forward_subject,mentor_forward_body")
+    .select("id,title,description,status,opens_at,closes_at,thank_you,one_per_email,auto_reply,auto_reply_subject,auto_reply_body,fields,event_id,event_link_type,registration_limit,require_known_person,theme_color,banner_path,logo_path,logo_position,mentor_forward,mentor_forward_subject,mentor_forward_body,cross_role,cross_season_id,cross_match_profile,cross_map")
     .eq("public_code", code)
     .maybeSingle();
   if (error) throw error;
@@ -633,7 +693,7 @@ async function sendReceiptAfterSubmit(client: ServiceClient, row: Row, fields: C
  */
 export async function submitPublicCustomForm(
   code: string,
-  input: { values: unknown; consent: unknown; trap: unknown },
+  input: { values: unknown; consent: unknown; trap: unknown; ip?: string | null },
   nowMs = Date.now()
 ): Promise<CustomFormSubmitResult> {
   const fail = (message: string, errors: Record<string, string> = {}): CustomFormSubmitResult => ({ ok: false, message, errors });
@@ -669,6 +729,14 @@ export async function submitPublicCustomForm(
       if (typeof email !== "string" || typeof fullName !== "string" || !(await isKnownPerson(client, email, fullName))) {
         return fail(KNOWN_PERSON_MESSAGE);
       }
+    }
+
+    const cross = crossOf(row);
+    if (cross) {
+      const result = await submitCrossForm({ client, formId: String(row.id), fields, answers: checked.answers, cross, ip: input.ip, nowMs });
+      if (!result.ok) return fail(result.message);
+      await sendReceiptAfterSubmit(client, row, fields, checked.answers, nowMs);
+      return { ok: true, message: thanks, errors: {} };
     }
 
     const dedupeKey = dedupeKeyFor(fields, checked.answers, row.one_per_email === true);

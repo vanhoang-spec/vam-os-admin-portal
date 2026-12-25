@@ -43,15 +43,13 @@ export const TAN_SUAT = {
 export const LOI_NHIEU_LUOT = "Hệ thống đang nhận nhiều lượt gửi — bạn thử lại sau ít phút nhé.";
 
 /**
- * IP người gửi, chỉ để băm giới hạn tần suất. Ưu tiên x-vercel-forwarded-for: Vercel tự đặt, người gửi
- * không chèn trước được; x-forwarded-for chỉ là đường lui (phần tử đầu), rồi x-real-ip.
+ * IP người gửi, chỉ để băm giới hạn tần suất. Chỉ tin phần tử CUỐI của x-forwarded-for: Caddy ngoài cùng trên
+ * VPS (không khai trusted_proxies) bỏ giá trị người gửi tự đặt và ghi IP kết nối thật vào đó. Không đọc
+ * x-vercel-forwarded-for / x-real-ip: Caddy chuyển nguyên chúng từ người gửi. Đặt thêm proxy (Cloudflare...) trước
+ * Caddy thì phải khai trusted_proxies, nếu không mọi người chung một IP.
  */
 export function ipTuTieuDe(h: { get(name: string): string | null }): string | null {
-  for (const ten of ["x-vercel-forwarded-for", "x-forwarded-for", "x-real-ip"]) {
-    const ip = h.get(ten)?.split(",")[0]?.trim();
-    if (ip) return ip;
-  }
-  return null;
+  return h.get("x-forwarded-for")?.split(",").at(-1)?.trim() || null;
 }
 
 export const KHO_AM_THANH = "mentoring-issue-audio";
