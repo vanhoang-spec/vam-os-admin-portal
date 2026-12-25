@@ -2,7 +2,6 @@ import "server-only";
 
 import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
-import { vamServerFetch } from "@/lib/sandbox-fetch";
 import { AUTH_ACCESS_COOKIE } from "@/lib/auth-constants";
 import { supabaseAnonKey, supabaseUrl } from "@/lib/supabase";
 
@@ -33,7 +32,7 @@ export async function getSupabaseServerClient() {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
       headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
-      fetch: vamServerFetch
+      fetch: (input, init) => fetch(input, { ...init, cache: "no-store" })
     }
   });
 }
@@ -45,7 +44,7 @@ export function getSupabaseServiceRoleClient() {
   return createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: {
-      fetch: vamServerFetch
+      fetch: (input, init) => fetch(input, { ...init, cache: "no-store" })
     }
   });
 }
