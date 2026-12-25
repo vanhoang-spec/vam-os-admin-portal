@@ -558,7 +558,7 @@ export function dedupeEmailField(fields: CustomFormField[]): CustomFormField | n
 
 const COMBINING_MARKS = new RegExp(`[${String.fromCharCode(0x300)}-${String.fromCharCode(0x36f)}]`, "g");
 /** Nhãn bỏ dấu, chữ thường — để nhận ra ô "Họ và tên" dù người tạo form gõ thế nào. */
-function foldLabel(value: string): string {
+export function foldLabel(value: string): string {
   return value.normalize("NFD").replace(COMBINING_MARKS, "").replace(/[đĐ]/g, "d").toLowerCase().trim().split(/\s+/).join(" ");
 }
 const NAME_LABEL = /(^|\s)ten(\s|$)|full name|^name$/;
@@ -673,7 +673,7 @@ export function hasBranching(fields: CustomFormField[]): boolean {
 }
 
 /** Trang rẽ nhánh đầu tiên; null = form không rẽ nhánh. Mọi trang tới đó (kể cả nó) ai cũng đi qua. */
-function firstBranchPage(fields: CustomFormField[]): number | null {
+export function firstBranchPage(fields: CustomFormField[]): number | null {
   const index = splitPages(fields).findIndex((p) => p.nextPage || p.fields.some(isBranching));
   return index >= 0 ? index : null;
 }
@@ -848,15 +848,16 @@ export function publishBlocker(fields: CustomFormField[], previous: CustomFormFi
  * Form đã có câu trả lời: dữ liệu cũ khoá theo mã trường, nên trường cũ không được biến mất, không
  * đổi loại, và lựa chọn cũ không được bỏ (chỉ thêm). Muốn bỏ một câu hỏi thì ẩn nó. Sửa chữ của
  * câu hỏi vẫn được. Khối tiêu đề không mang dữ liệu nên xoá tự do. null = hợp lệ.
+ * `freeOptions`: câu được bỏ / sửa lựa chọn cũ (danh sách ngành của form Cross Mentoring).
  */
-export function checkLockedChanges(oldFields: CustomFormField[], newFields: CustomFormField[]): string | null {
+export function checkLockedChanges(oldFields: CustomFormField[], newFields: CustomFormField[], freeOptions: ReadonlySet<string> = new Set()): string | null {
   const next = new Map(newFields.map((f) => [f.id, f]));
   for (const old of oldFields) {
     if (!isQuestion(old)) continue;
     const now = next.get(old.id);
     if (!now) return `Câu “${old.label}” đã có câu trả lời nên không xoá được — bấm “Ẩn” để bỏ khỏi form.`;
     if (now.type !== old.type) return `Câu “${old.label}” đã có câu trả lời nên không đổi được loại trường.`;
-    if (CHOICE_TYPES.has(old.type)) {
+    if (CHOICE_TYPES.has(old.type) && !freeOptions.has(old.id)) {
       const kept = new Set(now.options);
       const dropped = old.options.find((o) => !kept.has(o));
       if (dropped !== undefined) return `Câu “${old.label}” đã có câu trả lời nên không bỏ hay sửa được lựa chọn “${dropped}” — chỉ thêm lựa chọn mới.`;

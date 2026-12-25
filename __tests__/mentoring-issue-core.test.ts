@@ -213,13 +213,14 @@ describe("hai link công khai (middleware)", () => {
 describe("IP người gửi (chỉ để băm giới hạn tần suất)", () => {
   const tieuDe = (o: Record<string, string>) => ({ get: (k: string) => o[k] ?? null });
 
-  it("ưu tiên x-vercel-forwarded-for (Vercel đặt, người gửi không chèn trước được) hơn x-forwarded-for", () => {
-    expect(ipTuTieuDe(tieuDe({ "x-vercel-forwarded-for": "203.0.113.9", "x-forwarded-for": "6.6.6.6, 203.0.113.9" }))).toBe("203.0.113.9");
+  it("bỏ qua tiêu đề người gửi tự đặt được (x-vercel-forwarded-for, x-real-ip)", () => {
+    expect(ipTuTieuDe(tieuDe({ "x-vercel-forwarded-for": "6.6.6.6", "x-real-ip": "7.7.7.7", "x-forwarded-for": "203.0.113.9" }))).toBe("203.0.113.9");
+    expect(ipTuTieuDe(tieuDe({ "x-vercel-forwarded-for": "6.6.6.6", "x-real-ip": "7.7.7.7" }))).toBeNull();
   });
 
-  it("không có tiêu đề của Vercel: phần tử ĐẦU của x-forwarded-for, rồi x-real-ip, rồi null", () => {
-    expect(ipTuTieuDe(tieuDe({ "x-forwarded-for": " 198.51.100.4 , 10.0.0.1" }))).toBe("198.51.100.4");
-    expect(ipTuTieuDe(tieuDe({ "x-vercel-forwarded-for": "  ", "x-real-ip": "192.0.2.1" }))).toBe("192.0.2.1");
+  it("x-forwarded-for nhiều phần tử: lấy phần tử cuối do proxy của mình ghi; không có thì null", () => {
+    expect(ipTuTieuDe(tieuDe({ "x-forwarded-for": "6.6.6.6, 198.51.100.4 " }))).toBe("198.51.100.4");
+    expect(ipTuTieuDe(tieuDe({ "x-forwarded-for": " " }))).toBeNull();
     expect(ipTuTieuDe(tieuDe({}))).toBeNull();
   });
 });

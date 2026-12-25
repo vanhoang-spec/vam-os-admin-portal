@@ -704,3 +704,21 @@ export function canExportMenteeOffline(role?: string | null) {
 export function canExportParticipantProfiles(role?: string | null) {
   return ["super_admin", "admin", "core_team"].includes(role || "");
 }
+
+/**
+ * Cross Mentoring (VAM00061): xem đăng ký, tạo / sửa / xóa / hủy nhóm, gán mentor, gửi mail. Người gọi còn phải có
+ * quyền vận hành đúng mùa — các hàm vam_cross_* trong database kiểm lại cả hai.
+ */
+export function canManageCrossMentoring(role?: string | null) {
+  return ["super_admin", "admin", "core_team"].includes(role || "");
+}
+
+/** Gán mentor đã đủ số nhóm trong tháng (sau khi xác nhận). BTC 22/12/2026: chỉ Admin, Core Team không có quyền này. */
+export function canOverrideCrossQuota(role?: string | null) {
+  return role === "super_admin" || role === "admin";
+}
+
+/** Thêm / sửa / xóa danh mục lĩnh vực Cross Mentoring: chỉ Admin. */
+export function canManageCrossFields(role?: string | null) {
+  return role === "super_admin" || role === "admin";
+}

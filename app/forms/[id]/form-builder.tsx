@@ -34,7 +34,9 @@ import {
 } from "@/lib/custom-form-core";
 import { combineVietnamDateTime, maskVietnamDate, maskVietnamTime, splitVietnamDateTime } from "@/lib/event-datetime";
 import { createEventForFormAction, saveCustomFormAction, sendCustomFormMentorTestAction, sendCustomFormReceiptTestAction, setCustomFormStatusAction } from "../actions";
+import { crossFreeOptionFields, crossRoleOf, resolveCrossMap, type CrossFormSettings } from "@/lib/cross-form-core";
 import { formatDateTime } from "@/lib/utils";
+import { CrossSettings } from "./cross-settings";
 import { FormImageField } from "./form-image-field";
 import { LikertEditor } from "./likert-editor";
 import { LinearScaleEditor } from "./linear-scale-editor";
@@ -79,6 +81,8 @@ export type BuilderForm = {
   bannerPath: string | null;
   logoPath: string | null;
   logoPosition: LogoPosition;
+  /** Nhận đăng ký Cross Mentoring (VAM00061). */
+  cross?: CrossFormSettings | null;
 };
 
 export type BuilderEvent = { id: string; name: string; startsAt: string | null; capacity: number | null; status: string; blocker: string | null };
@@ -154,6 +158,8 @@ export function FormBuilder({
   form,
   programs,
   events: initialEvents = [],
+  seasons = [],
+  canCross = false,
   responseCount,
   publicUrl,
   bannerUrl: initialBannerUrl = "",
@@ -162,6 +168,9 @@ export function FormBuilder({
   form: BuilderForm;
   programs: Array<{ id: string; name: string }>;
   events?: BuilderEvent[];
+  seasons?: Array<{ id: string; name: string }>;
+  /** Admin / Core Team: được gắn form vào Cross Mentoring. */
+  canCross?: boolean;
   responseCount: number;
   publicUrl: string;
   bannerUrl?: string;
@@ -191,6 +200,10 @@ export function FormBuilder({
   const [quickTime, setQuickTime] = useState("");
   const [quickPlace, setQuickPlace] = useState("");
   const [quickCapacity, setQuickCapacity] = useState("");
+  const [crossRole, setCrossRole] = useState<string>(form.cross?.role ?? "");
+  const [crossSeasonId, setCrossSeasonId] = useState(form.cross?.seasonId ?? "");
+  const [crossMatchProfile, setCrossMatchProfile] = useState(form.cross?.matchProfile ?? false);
+  const [crossMap, setCrossMap] = useState<Record<string, string>>(form.cross?.map ?? {});
   const [onePerEmail, setOnePerEmail] = useState(form.onePerEmail);
   const [autoReply, setAutoReply] = useState(form.autoReply);
   const [autoReplySubject, setAutoReplySubject] = useState(form.autoReplySubject);
@@ -332,6 +345,9 @@ export function FormBuilder({
     }
   };
 
+  const liveFields = useMemo(() => fields.map(toField), [fields]);
+  const activeCrossRole = crossRoleOf(crossRole);
+  const freeOptions = useMemo(() => crossFreeOptionFields(liveFields, activeCrossRole ? { role: activeCrossRole, map: crossMap } : null), [liveFields, activeCrossRole, crossMap]);
   const save = () => {
     const opensAt = combineVietnamDateTime(opensDate, opensTime);
     const closesAt = combineVietnamDateTime(closesDate, closesTime);
@@ -361,6 +377,10 @@ export function FormBuilder({
           bannerPath,
           logoPath,
           logoPosition,
+          crossRole,
+          crossSeasonId,
+          crossMatchProfile,
+          crossMap: activeCrossRole ? resolveCrossMap(liveFields, activeCrossRole, crossMap) : {},
           fields: fields.map(toField)
         }),
       () => {
@@ -386,7 +406,6 @@ export function FormBuilder({
       return { ok: result.ok, message: result.message };
     });
   };
-  const liveFields = useMemo(() => fields.map(toField), [fields]);
   const blockers = useMemo(() => branchBlockers(liveFields), [liveFields]);
   const warnings = useMemo(() => branchWarnings(liveFields), [liveFields]);
   const firstVisible = fields.find((f) => !f.hidden);
@@ -488,6 +507,21 @@ export function FormBuilder({
               ))}
             </select>
           </label>
+          {canCross || activeCrossRole ? (
+            <CrossSettings
+              fields={liveFields}
+              seasons={seasons}
+              locked={locked}
+              value={{ role: activeCrossRole, seasonId: crossSeasonId, matchProfile: crossMatchProfile, map: crossMap }}
+              onChange={(patch) => {
+                if (patch.role !== undefined) setCrossRole(patch.role ?? "");
+                if (patch.seasonId !== undefined) setCrossSeasonId(patch.seasonId);
+                if (patch.matchProfile !== undefined) setCrossMatchProfile(patch.matchProfile);
+                if (patch.map !== undefined) setCrossMap(patch.map);
+                touch();
+              }}
+            />
+          ) : null}
           <div className="grid gap-2 rounded-md border border-vam-line p-3" data-testid="event-link">
             <label className="grid gap-1 text-sm">
               <span className="font-medium">Đăng ký sự kiện</span>
@@ -659,27 +693,32 @@ export function FormBuilder({
             </div>
             <span className="text-xs text-slate-600">Áp cho viền đầu form và nút Tiếp, Gửi. Chữ trên nút tự chọn trắng hoặc đen cho dễ đọc.</span>
           </div>
-          <label className="flex items-start gap-2 text-sm" data-testid="known-person">
-            <input type="checkbox" data-testid="known-person-toggle" className="mt-0.5 h-4 w-4" checked={requireKnownPerson} onChange={(e) => {
-                setRequireKnownPerson(e.target.checked);
-                touch();
-              }} />
-            <span>
-              <span className="font-medium">Chỉ nhận người đã có trên hệ thống</span> — email và họ tên phải khớp một mentor hoặc mentee đã được duyệt của
-              mùa hiện tại. Người khác không gửi được và thấy câu “Thông tin của bạn chưa có trên hệ thống. Vui lòng liên hệ BTC để được hỗ trợ.”
-              Form cần trường Email và ô Họ và tên bắt buộc.
-            </span>
-          </label>
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-0.5 h-4 w-4" checked={onePerEmail} onChange={(e) => {
-                setOnePerEmail(e.target.checked);
-                touch();
-              }} />
-            <span>
-              <span className="font-medium">Mỗi email chỉ gửi một lần</span> — dùng trường Email bắt buộc đầu tiên; gửi lần hai bị báo “Email này đã gửi
-              form rồi”, câu trả lời cũ giữ nguyên.
-            </span>
-          </label>
+          {/* Form Cross Mentoring có luật khớp hồ sơ và gửi lại riêng, theo vai. */}
+          {activeCrossRole ? null : (
+            <>
+              <label className="flex items-start gap-2 text-sm" data-testid="known-person">
+                <input type="checkbox" data-testid="known-person-toggle" className="mt-0.5 h-4 w-4" checked={requireKnownPerson} onChange={(e) => {
+                    setRequireKnownPerson(e.target.checked);
+                    touch();
+                  }} />
+                <span>
+                  <span className="font-medium">Chỉ nhận người đã có trên hệ thống</span> — email và họ tên phải khớp một mentor hoặc mentee đã được duyệt của
+                  mùa hiện tại. Người khác không gửi được và thấy câu “Thông tin của bạn chưa có trên hệ thống. Vui lòng liên hệ BTC để được hỗ trợ.”
+                  Form cần trường Email và ô Họ và tên bắt buộc.
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-0.5 h-4 w-4" checked={onePerEmail} onChange={(e) => {
+                    setOnePerEmail(e.target.checked);
+                    touch();
+                  }} />
+                <span>
+                  <span className="font-medium">Mỗi email chỉ gửi một lần</span> — dùng trường Email bắt buộc đầu tiên; gửi lần hai bị báo “Email này đã gửi
+                  form rồi”, câu trả lời cũ giữ nguyên.
+                </span>
+              </label>
+            </>
+          )}
           <div className="grid gap-2 rounded-md border border-vam-line p-3" data-testid="auto-reply">
             <label className="flex items-start gap-2 text-sm">
               <input
@@ -840,7 +879,7 @@ export function FormBuilder({
           const question = isQuestion(field);
           const pageBreak = field.type === "page_break";
           const laterPages = fields.slice(index + 1).filter((f) => f.type === "page_break" && !f.hidden);
-          const savedOptions = lockedOptions.get(field.id) ?? [];
+          const savedOptions = freeOptions.has(field.id) ? [] : lockedOptions.get(field.id) ?? [];
           return (
             <Card key={field.id} className={pageBreak ? "border-dashed bg-slate-50" : undefined}>
               <div className="grid gap-2" data-field={field.id}>
@@ -956,7 +995,7 @@ export function FormBuilder({
                   <label className="grid gap-1 text-xs text-slate-600">
                     <span>
                       Các lựa chọn — mỗi dòng một lựa chọn
-                      {fieldLocked && (lockedOptions.get(field.id) ?? []).length ? " (đã có câu trả lời: giữ các lựa chọn cũ, chỉ thêm dòng mới)" : ""}
+                      {fieldLocked && savedOptions.length ? " (đã có câu trả lời: giữ các lựa chọn cũ, chỉ thêm dòng mới)" : ""}
                     </span>
                     <textarea className={BOX} rows={4} value={field.optionsText} onChange={(e) => updateField(field.id, { optionsText: e.target.value })} />
                   </label>

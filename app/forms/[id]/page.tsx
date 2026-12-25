@@ -22,7 +22,7 @@ export default async function CustomFormEditPage(props: { params: Promise<{ id: 
       </div>
     );
   }
-  const { form, programs, responseCount, events, bannerUrl, logoUrl } = result.data;
+  const { form, programs, responseCount, events, bannerUrl, logoUrl, seasons, canCross } = result.data;
   const origin = (await getPublicOrigin()) ?? "";
   return (
     <div className="grid gap-4">
@@ -56,12 +56,15 @@ export default async function CustomFormEditPage(props: { params: Promise<{ id: 
           themeColor: form.themeColor,
           bannerPath: form.bannerPath,
           logoPath: form.logoPath,
-          logoPosition: form.logoPosition
+          logoPosition: form.logoPosition,
+          cross: form.cross
         }}
         bannerUrl={bannerUrl}
         logoUrl={logoUrl}
         programs={programs}
         events={events}
+        seasons={seasons}
+        canCross={canCross}
         responseCount={responseCount}
         publicUrl={`${origin}${CUSTOM_FORM_PUBLIC_PREFIX}/${form.publicCode}`}
       />
