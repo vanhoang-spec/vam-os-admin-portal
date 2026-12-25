@@ -1,17 +1,11 @@
 import type { Metadata } from "next";
-import { cookies, headers } from "next/headers";
+import { headers } from "next/headers";
 import "./globals.css";
 import { AppShell } from "@/components/app-shell";
 import { getCurrentAdminUser } from "@/lib/admin-auth";
 import { PreviewEnvironmentBanner } from "@/components/preview-environment-banner";
 import { ParticipantShell } from "@/components/participant-shell";
-import { getParticipantDisplayName, getPersonDisplayName } from "@/lib/participant-person";
-import { MentorPreviewBanner } from "@/components/mentor-preview-banner";
-import { MENTOR_PREVIEW_COOKIE } from "@/lib/mentor-preview-core";
-import { getActiveSandboxSession } from "@/lib/sandbox";
-import { SANDBOX_COOKIE } from "@/lib/sandbox-core";
-import { SandboxBanner } from "@/components/sandbox-banner";
-import { getActiveMentorPreview } from "@/lib/mentor-preview";
+import { getParticipantDisplayName } from "@/lib/participant-person";
 
 export const metadata: Metadata = {
   title: "VAM OS",
@@ -65,19 +59,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // chức. Khung không cấp quyền, nhưng nó quyết định thanh điều hướng nào hiện
   // ra, và đó đã là một chỉ dẫn sai.
   if (requestHeaders.get("x-vam-participant-route") === "1") {
-    // Admin đang "Xem như Mentor": khung hiện tên mentor đang được xem, kèm thanh báo.
-    const sandbox = await getActiveSandboxSession();
-    const preview = sandbox ? null : await getActiveMentorPreview();
-    const shownPersonId = sandbox?.personId ?? preview?.personId ?? null;
-    const displayName = shownPersonId ? await getPersonDisplayName(shownPersonId) : await getParticipantDisplayName();
-    const hasPreviewCookie = (await cookies()).has(MENTOR_PREVIEW_COOKIE);
-    const hasSandboxCookie = (await cookies()).has(SANDBOX_COOKIE);
+    const displayName = await getParticipantDisplayName();
     return (
       <html lang="vi">
         <body>
-          {hasSandboxCookie ? <SandboxBanner active={Boolean(sandbox)} /> : null}
-          {hasPreviewCookie ? <MentorPreviewBanner mentorName={preview ? displayName : null} /> : null}
-          <ParticipantShell displayName={displayName} hideLogout={hasPreviewCookie}>{children}</ParticipantShell>
+          <ParticipantShell displayName={displayName}>{children}</ParticipantShell>
         </body>
       </html>
     );
@@ -100,8 +86,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="vi">
       <body>
         <PreviewEnvironmentBanner />
-        {(await cookies()).has(MENTOR_PREVIEW_COOKIE) ? <MentorPreviewBanner mentorName={null} /> : null}
-        {(await cookies()).has(SANDBOX_COOKIE) ? <SandboxBanner active={false} /> : null}
         <AppShell adminUser={adminUser}>{children}</AppShell>
       </body>
     </html>
