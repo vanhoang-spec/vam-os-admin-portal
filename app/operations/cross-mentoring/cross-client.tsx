@@ -28,6 +28,7 @@ import { CUSTOM_FORMS_PATH } from "@/lib/custom-form-core";
 import { cn, formatDate } from "@/lib/utils";
 import { CancelDialog, FieldListDialog, GroupDetail } from "./dialogs";
 import { GroupDialog } from "./group-dialog";
+import { MailDialog, MailTemplateDialog } from "./mail-dialog";
 import { Modal, MultiFilter, Notice, dangerButton, inputClass, outlineButton, primaryButton, smallButton } from "./parts";
 import { MenteePanel, MentorPanel } from "./registrations";
 
@@ -36,8 +37,9 @@ const REFRESH_MS = 60_000;
 
 type Open =
   | { kind: "create" }
-  | { kind: "edit" | "detail" | "delete" | "cancel"; group: CrossGroupRow }
-  | { kind: "mentees" | "mentors" | "fields" }
+  | { kind: "edit" | "detail" | "delete" | "cancel" | "askMail"; group: CrossGroupRow }
+  | { kind: "mail"; groupIds: string[]; renotifyMentor: boolean }
+  | { kind: "mentees" | "mentors" | "fields" | "templates" }
   | null;
 
 const STATUS_TONE: Record<CrossGroupStatus, string> = {
@@ -73,6 +75,8 @@ export function CrossMentoringClient({ seasonId, board, access, nowMs }: {
   const [pickMenteeFilter, setPickMenteeFilter] = useState(EMPTY_MENTEE_FILTER);
   const [mentorFilter, setMentorFilter] = useState(EMPTY_MENTOR_FILTER);
   const [pickMentorFilter, setPickMentorFilter] = useState<CrossMentorFilter>({ ...EMPTY_MENTOR_FILTER, room: "open" });
+  /** Nhóm Đã chốt được tick để gửi mail cùng lúc. Giữ cả nhóm đang bị bộ lọc ẩn. */
+  const [ticked, setTicked] = useState<string[]>([]);
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
@@ -93,6 +97,14 @@ export function CrossMentoringClient({ seasonId, board, access, nowMs }: {
     () => Array.from(new Map(board.groups.filter((g) => g.createdById).map((g) => [g.createdById as string, g.createdByName])).entries()),
     [board.groups]
   );
+  const mailable = board.groups.filter((g) => g.status === "finalized");
+  const picked = mailable.filter((g) => ticked.includes(g.id)).map((g) => g.id);
+  const shownMailable = shown.filter((g) => g.status === "finalized").map((g) => g.id);
+  const allTicked = shownMailable.length > 0 && shownMailable.every((id) => picked.includes(id));
+  const openMail = (groupIds: string[], renotifyMentor = false) => {
+    setNotice(null);
+    setOpen({ kind: "mail", groupIds, renotifyMentor });
+  };
   const set = (patch: Partial<CrossGroupFilter>) => setFilter((now) => ({ ...now, ...patch }));
 
   const done = (result: CrossActionResult) => {
@@ -137,6 +149,7 @@ export function CrossMentoringClient({ seasonId, board, access, nowMs }: {
         {actions.includes("edit_members") ? (
           <button type="button" onClick={() => openGroup("edit", group)} className={smallButton}>{actions.includes("edit_mentor") ? "Sửa" : "Sửa thành viên"}</button>
         ) : null}
+        {actions.includes("send_mail") ? <button type="button" onClick={() => openMail([group.id])} className={smallButton}>{group.mailStarted ? "Gửi lại mail" : "Gửi mail"}</button> : null}
         {actions.includes("delete") ? <button type="button" onClick={() => { setNotice(null); setOpen({ kind: "delete", group }); }} className={cn(smallButton, "text-red-700")}>Xóa</button> : null}
         {actions.includes("cancel") ? <button type="button" onClick={() => { setNotice(null); setOpen({ kind: "cancel", group }); }} className={cn(smallButton, "text-red-700")}>Hủy</button> : null}
         {actions.length ? null : <span className="text-xs text-slate-500">Chỉ xem</span>}
@@ -152,6 +165,7 @@ export function CrossMentoringClient({ seasonId, board, access, nowMs }: {
           <button type="button" onClick={() => setOpen({ kind: "mentees" })} className={outlineButton}>Xem đăng ký Mentee</button>
           <button type="button" onClick={() => setOpen({ kind: "mentors" })} className={outlineButton}>Xem đăng ký Mentor</button>
           {access.canEditFields ? <button type="button" onClick={() => setOpen({ kind: "fields" })} className={outlineButton}>Danh mục lĩnh vực</button> : null}
+          {access.canEditFields ? <button type="button" onClick={() => setOpen({ kind: "templates" })} className={outlineButton}>Mẫu mail</button> : null}
         </div>
 
         {notice ? <Notice tone={notice.ok ? "ok" : "error"}>{notice.message}</Notice> : null}
@@ -180,13 +194,23 @@ export function CrossMentoringClient({ seasonId, board, access, nowMs }: {
               <button type="button" onClick={() => setFilter(DEFAULT_GROUP_FILTER)} className={smallButton}>Xóa lọc</button>
               <span className="text-sm font-medium" aria-live="polite">{shown.length} nhóm</span>
               <button type="button" onClick={exportExcel} disabled={exporting || !shown.length} className={cn(outlineButton, "sm:ml-auto")}>{exporting ? "Đang xuất…" : "Xuất Excel"}</button>
+              <button type="button" onClick={() => openMail(picked)} disabled={!picked.length} className={primaryButton}>Gửi mail các nhóm đã chọn ({picked.length})</button>
             </div>
           </div>
           {shown.length ? (
             <div className="vam-table-frame">
-              <table className="w-full min-w-[860px] divide-y divide-vam-line text-sm">
+              <table className="w-full min-w-[900px] divide-y divide-vam-line text-sm">
                 <thead className="bg-slate-50">
                   <tr>
+                    <th scope="col" className="w-10 px-3 py-2">
+                      <input
+                        type="checkbox"
+                        aria-label="Chọn mọi nhóm Đã chốt đang hiện"
+                        checked={allTicked}
+                        disabled={!shownMailable.length}
+                        onChange={(e) => setTicked((now) => (e.target.checked ? uniqueOptions(now, shownMailable) : now.filter((id) => !shownMailable.includes(id))))}
+                      />
+                    </th>
                     {COLUMNS.map((c) => (
                       <th key={c.key} scope="col" aria-sort={sort.key === c.key ? (sort.desc ? "descending" : "ascending") : "none"} className="px-3 py-2 text-left">
                         <button type="button" onClick={() => setSort((now) => ({ key: c.key, desc: now.key === c.key ? !now.desc : false }))} className="whitespace-nowrap text-xs font-semibold uppercase text-slate-500 hover:text-vam-ink">
@@ -200,13 +224,18 @@ export function CrossMentoringClient({ seasonId, board, access, nowMs }: {
                 <tbody className="divide-y divide-vam-line">
                   {shown.map((g) => (
                     <tr key={g.id} onClick={() => setOpen({ kind: "detail", group: g })} className="cursor-pointer hover:bg-slate-50">
+                      <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
+                        {g.status === "finalized" ? (
+                          <input type="checkbox" aria-label={`Chọn nhóm ${g.code} để gửi mail`} checked={ticked.includes(g.id)} onChange={(e) => setTicked((now) => (e.target.checked ? [...now, g.id] : now.filter((id) => id !== g.id)))} />
+                        ) : null}
+                      </td>
                       <td className="px-3 py-2"><button type="button" className="whitespace-nowrap font-medium text-vam-green hover:underline">{g.code}</button></td>
                       <td className="px-3 py-2">{g.field || "-"}</td>
                       <td className="px-3 py-2">{g.memberIds.length}</td>
                       <td className="px-3 py-2">{g.mentorName || "-"}</td>
                       <td className="px-3 py-2">{g.createdByName || "-"}</td>
                       <td className="whitespace-nowrap px-3 py-2">{formatDate(g.createdAt)}</td>
-                      <td className="px-3 py-2"><span className={cn("whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium", STATUS_TONE[g.status])}>{CROSS_GROUP_STATUS_LABELS[g.status]}</span></td>
+                      <td className="px-3 py-2"><span className={cn("whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium", STATUS_TONE[g.status])}>{CROSS_GROUP_STATUS_LABELS[g.status]}</span>{g.status === "finalized" && g.mailStarted ? <span className="mt-1 block text-xs text-amber-800">Còn người chưa có mail</span> : null}</td>
                       <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>{rowActions(g)}</td>
                     </tr>
                   ))}
@@ -229,10 +258,42 @@ export function CrossMentoringClient({ seasonId, board, access, nowMs }: {
           onMenteeFilter={setPickMenteeFilter}
           mentorFilter={pickMentorFilter}
           onMentorFilter={setPickMentorFilter}
-          onDone={done}
+          onDone={(result, membersChanged) => {
+            done(result);
+            if (membersChanged && open.kind === "edit" && open.group.mailStarted) setOpen({ kind: "askMail", group: open.group });
+          }}
           onClose={() => setOpen(null)}
         />
       ) : null}
+      {open?.kind === "askMail" ? (
+        <Modal
+          size="sm"
+          title={`Gửi mail báo thay đổi của nhóm ${open.group.code}?`}
+          onClose={() => setOpen(null)}
+          footer={
+            <>
+              <button type="button" onClick={() => setOpen(null)} className={outlineButton}>Không gửi</button>
+              <button type="button" onClick={() => openMail([open.group.id], true)} className={primaryButton}>Xem trước và gửi</button>
+            </>
+          }
+        >
+          <p className="text-sm">Đã lưu thành viên mới. Nhóm này đã có mail gửi đi trước đó: gửi mail cho người mới và báo lại cho Mentor danh sách hiện tại? Bạn vẫn chọn lại người nhận được ở bước sau.</p>
+        </Modal>
+      ) : null}
+      {open?.kind === "mail" ? (
+        <MailDialog
+          key={open.groupIds.join()}
+          seasonId={seasonId}
+          groupIds={open.groupIds}
+          renotifyMentor={open.renotifyMentor}
+          onSent={() => {
+            setTicked([]);
+            router.refresh();
+          }}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
+      {open?.kind === "templates" ? <MailTemplateDialog seasonId={seasonId} onDone={done} onClose={() => setOpen(null)} /> : null}
       {open?.kind === "detail" ? (
         <GroupDetail
           seasonId={seasonId}

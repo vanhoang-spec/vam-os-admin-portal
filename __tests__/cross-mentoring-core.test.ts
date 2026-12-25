@@ -23,7 +23,7 @@ describe("mã nhóm và thao tác theo trạng thái", () => {
     expect(crossGroupActions("draft")).toContain("delete");
     expect(crossGroupActions("draft")).not.toContain("send_mail");
     expect(crossGroupActions("finalized")).toEqual(["edit_members", "edit_field", "edit_mentor", "send_mail", "delete"]);
-    expect(crossGroupActions("sent")).toEqual(["edit_members", "cancel"]);
+    expect(crossGroupActions("sent")).toEqual(["edit_members", "send_mail", "cancel"]);
     expect(crossGroupActions("cancelled")).toEqual([]);
   });
 

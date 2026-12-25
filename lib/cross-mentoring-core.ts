@@ -54,7 +54,8 @@ export function crossGroupActions(status: CrossGroupStatus, mailStarted = false)
       ? ["edit_members", "send_mail", "cancel"]
       : ["edit_members", "edit_field", "edit_mentor", "send_mail", "delete"];
   }
-  if (status === "sent") return ["edit_members", "cancel"];
+  // Nhóm đã đủ thư vẫn gửi được: người mới thêm vào, báo lại cho Mentor, hoặc ai đó không tìm thấy thư.
+  if (status === "sent") return ["edit_members", "send_mail", "cancel"];
   return [];
 }
 

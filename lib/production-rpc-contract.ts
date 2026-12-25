@@ -218,6 +218,12 @@ export const PENDING_PRODUCTION_MIGRATION_RPCS: readonly string[] = [
   "vam_cross_set_fields",
   "vam_cross_fields",
   "vam_cross_mentor_usage",
+  // Cross Mentoring giai đoạn 4 (VAM00061): gửi mail — migration 20261226150000_cross_gui_mail.sql, phải áp Production
+  // TRƯỚC khi merge.
+  "vam_cross_mail_claim",
+  "vam_cross_mail_finish",
+  "vam_cross_mail_recover",
+  "vam_cross_set_mail_template",
   // Form tùy chỉnh ↔ Sự kiện (VAM00008): ghi đăng ký / câu trả lời dưới khoá chỗ — migration
   // 20261030120000_form_su_kien.sql, phải dán Production TRƯỚC khi merge.
   "vam_custom_form_event_register",

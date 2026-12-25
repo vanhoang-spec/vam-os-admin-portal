@@ -299,7 +299,10 @@ const LOG_TITLES: Record<string, string> = {
   quota_override: "Gán Mentor vượt giới hạn tháng",
   finalize: "Chốt nhóm",
   cancel: "Hủy nhóm",
-  delete: "Xóa nhóm"
+  delete: "Xóa nhóm",
+  mail_sent: "Gửi mail",
+  mail_failed: "Gửi mail bị lỗi",
+  mail_complete: "Đã gửi đủ mail cho cả nhóm"
 };
 
 type Snapshot = { field?: string | null; mentor_name?: string | null; members?: Array<{ registration_id: string; full_name: string }> } | null;
@@ -324,13 +327,16 @@ export function crossLogEntry(row: Record<string, unknown>): CrossLogEntry {
   if (action === "set_field") details.push(`${before?.field || "(trống)"} → ${after?.field || "(trống)"}`);
   if (action === "assign_mentor") details.push(`${before?.mentor_name || "(chưa có)"} → ${after?.mentor_name || "(chưa có)"}`);
   if (action === "finalize") details.push(`${after?.members?.length ?? 0} mentee · Mentor ${after?.mentor_name ?? ""} · ${after?.field ?? ""}`);
+  // Ghi chú của dòng mail là người nhận (và lỗi), không phải lời ai gõ.
+  const mail = action === "mail_sent" || action === "mail_failed";
+  if (mail) details.push(String(row.note ?? ""));
   return {
     id: String(row.id ?? ""),
     at: String(row.created_at ?? ""),
     actor: String(row.actor_name ?? "") || "Không rõ",
     title: LOG_TITLES[action] ?? action,
     details,
-    note: String(row.note ?? "")
+    note: mail ? "" : String(row.note ?? "")
   };
 }
 

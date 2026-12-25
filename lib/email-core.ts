@@ -49,6 +49,9 @@ export type EmailKind =
   | "cross_selected"
   | "cross_not_selected"
   | "cross_scheduled"
+  // Kết quả ghép nhóm Cross Mentoring (VAM00061, migration 20261226150000): luồng mới, không dùng bốn loại trên.
+  | "cross_group_mentee"
+  | "cross_group_mentor"
   // ── main-only. Giữ giá trị này khi merge stack. ────────────────────────────
   // Thư báo ứng viên đã qua vòng hồ sơ và được mời vào vòng phỏng vấn — KHÁC
   // với `interview_scheduled`, vốn báo một buổi đã có giờ. Trên main chưa có

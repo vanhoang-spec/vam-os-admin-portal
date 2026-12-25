@@ -32,8 +32,8 @@ import { getSupabaseServiceRoleClient } from "@/lib/supabase-server";
 type Row = Record<string, any>;
 type ServiceClient = NonNullable<ReturnType<typeof getSupabaseServiceRoleClient>>;
 
-const DENIED = "Bạn không có quyền quản lý Cross Mentoring của mùa này.";
-const SAFE_ERROR = "Hệ thống đang bận, thử lại sau ít phút.";
+export const CROSS_DENIED = "Bạn không có quyền quản lý Cross Mentoring của mùa này.";
+export const CROSS_SAFE_ERROR = "Hệ thống đang bận, thử lại sau ít phút.";
 
 function log(message: string, error: unknown) {
   console.error(`[cross-mentoring] ${message}`, (error as { message?: string })?.message ?? error);
@@ -43,10 +43,10 @@ const text = (value: unknown) => String(value ?? "").trim();
 const list = (value: unknown) => (Array.isArray(value) ? value.map(String) : []);
 
 export type CrossAccess = { canOverrideQuota: boolean; canEditFields: boolean };
-type Operator = CrossAccess & { client: ServiceClient; adminId: string };
+export type CrossOperator = CrossAccess & { client: ServiceClient; adminId: string };
 
 /** null = không được phép (sai vai trò, tài khoản ngừng, ngoài phạm vi mùa, hoặc không đọc được phạm vi). */
-const operatorFor = cache(async (seasonId: string): Promise<Operator | null> => {
+export const crossOperatorFor = cache(async (seasonId: string): Promise<CrossOperator | null> => {
   const admin = await getCurrentAdminUser();
   if (!admin || admin.status !== "active" || !canManageCrossMentoring(admin.role) || !isUuid(seasonId)) return null;
   const context = await getAdminScopeContext();
@@ -57,7 +57,7 @@ const operatorFor = cache(async (seasonId: string): Promise<Operator | null> => 
 });
 
 export async function getCrossAccess(seasonId: string): Promise<CrossAccess | null> {
-  const op = await operatorFor(seasonId);
+  const op = await crossOperatorFor(seasonId);
   return op && { canOverrideQuota: op.canOverrideQuota, canEditFields: op.canEditFields };
 }
 
@@ -89,8 +89,8 @@ function slotOptions(forms: Row[], role: "mentee" | "mentor", slot: string): str
 
 /** Cả màn hình của một mùa. Bộ lọc chạy trên trình duyệt nên đọc trọn mùa; nội dung từng câu trả lời chỉ đọc khi mở. */
 export async function loadCrossBoard(seasonId: string, nowMs = Date.now()): Promise<CrossRead<CrossBoard>> {
-  const op = await operatorFor(seasonId);
-  if (!op) return { ok: false, message: DENIED };
+  const op = await crossOperatorFor(seasonId);
+  if (!op) return { ok: false, message: CROSS_DENIED };
   const { client } = op;
   const bySeason = (table: "cross_groups" | "cross_mentee_registrations" | "cross_mentor_registrations", columns: string) =>
     readAllPages<Row>(table, columns, (c) => client.from(table).select(c).eq("season_id", seasonId));
@@ -258,20 +258,20 @@ export async function loadCrossBoard(seasonId: string, nowMs = Date.now()): Prom
     };
   } catch (error) {
     log("load failed", error);
-    return { ok: false, message: SAFE_ERROR };
+    return { ok: false, message: CROSS_SAFE_ERROR };
   }
 }
 
 /** Nguyên câu trả lời lúc gửi form của một đăng ký. */
 export async function loadCrossAnswers(seasonId: string, kind: "mentee" | "mentor", id: string): Promise<CrossRead<CrossAnswer[]>> {
-  const op = await operatorFor(seasonId);
-  if (!op) return { ok: false, message: DENIED };
+  const op = await crossOperatorFor(seasonId);
+  if (!op) return { ok: false, message: CROSS_DENIED };
   if (!isUuid(id)) return { ok: false, message: "Không tìm thấy đăng ký." };
   const table = kind === "mentor" ? "cross_mentor_registrations" : "cross_mentee_registrations";
   const { data, error } = await op.client.from(table).select("answers").eq("id", id).eq("season_id", seasonId).maybeSingle();
   if (error) {
     log("answers failed", error);
-    return { ok: false, message: SAFE_ERROR };
+    return { ok: false, message: CROSS_SAFE_ERROR };
   }
   if (!data) return { ok: false, message: "Không tìm thấy đăng ký." };
   const answers = (data as Row).answers;
@@ -282,8 +282,8 @@ export async function loadCrossAnswers(seasonId: string, kind: "mentee" | "mento
 }
 
 export async function loadCrossHistory(seasonId: string, groupId: string): Promise<CrossRead<CrossLogEntry[]>> {
-  const op = await operatorFor(seasonId);
-  if (!op) return { ok: false, message: DENIED };
+  const op = await crossOperatorFor(seasonId);
+  if (!op) return { ok: false, message: CROSS_DENIED };
   if (!isUuid(groupId)) return { ok: false, message: "Không tìm thấy nhóm." };
   const { data, error } = await op.client
     .from("cross_group_logs")
@@ -294,14 +294,14 @@ export async function loadCrossHistory(seasonId: string, groupId: string): Promi
     .limit(500);
   if (error) {
     log("history failed", error);
-    return { ok: false, message: SAFE_ERROR };
+    return { ok: false, message: CROSS_SAFE_ERROR };
   }
   return { ok: true, data: ((data ?? []) as Row[]).map(crossLogEntry) };
 }
 
 // ── Ghi ─────────────────────────────────────────────────────────────────────
 
-function failure(label: string, error: { message?: string | null }): CrossActionResult {
+export function crossFailure(label: string, error: { message?: string | null }): CrossActionResult {
   const parsed = parseCrossRpcError(error);
   if (parsed.code === "UNKNOWN") log(label, error);
   return { ok: false, message: parsed.message, needsQuotaConfirm: parsed.needsQuotaConfirm };
@@ -310,8 +310,8 @@ function failure(label: string, error: { message?: string | null }): CrossAction
 const ids = (value: unknown): string[] | null => (Array.isArray(value) && value.length <= 200 && value.every(isUuid) ? value : null);
 
 export async function saveCrossGroup(input: CrossSaveInput): Promise<CrossActionResult> {
-  const op = await operatorFor(input.seasonId);
-  if (!op) return { ok: false, message: DENIED };
+  const op = await crossOperatorFor(input.seasonId);
+  if (!op) return { ok: false, message: CROSS_DENIED };
   const add = ids(input.add);
   const remove = ids(input.remove);
   if (!add || !remove || (input.groupId !== null && !isUuid(input.groupId)) || (input.mentorId && !isUuid(input.mentorId))) {
@@ -332,23 +332,23 @@ export async function saveCrossGroup(input: CrossSaveInput): Promise<CrossAction
     p_confirm_over_quota: input.confirmOverQuota === true,
     p_finalize: input.finalize === true
   });
-  if (error) return failure("save failed", error);
+  if (error) return crossFailure("save failed", error);
   const code = text((data as Row | null)?.code);
   return { ok: true, message: input.finalize ? `Đã chốt nhóm ${code}.` : input.groupId ? `Đã lưu nhóm ${code}.` : `Đã tạo nhóm ${code}.` };
 }
 
 export async function deleteCrossGroup(seasonId: string, groupId: string): Promise<CrossActionResult> {
-  const op = await operatorFor(seasonId);
-  if (!op) return { ok: false, message: DENIED };
+  const op = await crossOperatorFor(seasonId);
+  if (!op) return { ok: false, message: CROSS_DENIED };
   if (!isUuid(groupId)) return { ok: false, message: "Không tìm thấy nhóm." };
   const { data, error } = await op.client.rpc("vam_cross_delete_group", { p_actor: op.adminId, p_group: groupId });
-  if (error) return failure("delete failed", error);
+  if (error) return crossFailure("delete failed", error);
   return { ok: true, message: `Đã xóa nhóm ${text((data as Row | null)?.code)}. Các đăng ký đã về Chờ gom.` };
 }
 
 export async function cancelCrossGroup(seasonId: string, groupId: string, reason: string, release: boolean | null): Promise<CrossActionResult> {
-  const op = await operatorFor(seasonId);
-  if (!op) return { ok: false, message: DENIED };
+  const op = await crossOperatorFor(seasonId);
+  if (!op) return { ok: false, message: CROSS_DENIED };
   if (!isUuid(groupId)) return { ok: false, message: "Không tìm thấy nhóm." };
   const { data, error } = await op.client.rpc("vam_cross_cancel_group", {
     p_actor: op.adminId,
@@ -356,31 +356,31 @@ export async function cancelCrossGroup(seasonId: string, groupId: string, reason
     p_reason: text(reason),
     p_release_registrations: typeof release === "boolean" ? release : null
   });
-  if (error) return failure("cancel failed", error);
+  if (error) return crossFailure("cancel failed", error);
   return { ok: true, message: `Đã hủy nhóm ${text((data as Row | null)?.code)}.` };
 }
 
 export async function saveCrossFields(seasonId: string, names: string[], expected: string[]): Promise<CrossActionResult> {
-  const op = await operatorFor(seasonId);
-  if (!op) return { ok: false, message: DENIED };
+  const op = await crossOperatorFor(seasonId);
+  if (!op) return { ok: false, message: CROSS_DENIED };
   if (!op.canEditFields) return { ok: false, message: "Chỉ Admin được sửa danh mục lĩnh vực." };
   if (![names, expected].every((l) => Array.isArray(l) && l.length <= 100 && l.every((n) => typeof n === "string"))) {
     return { ok: false, message: "Danh mục không hợp lệ (tối đa 100 lĩnh vực)." };
   }
   const { error } = await op.client.rpc("vam_cross_set_fields", { p_actor: op.adminId, p_season: seasonId, p_names: names, p_expected: expected });
-  if (error) return failure("fields failed", error);
+  if (error) return crossFailure("fields failed", error);
   return { ok: true, message: "Đã lưu danh mục lĩnh vực." };
 }
 
 /** Công tắc Mở / Đóng: chỉ form đăng ký Cross của đúng mùa. Điều kiện mở form do setCustomFormStatus kiểm. */
 export async function setCrossFormOpen(seasonId: string, formId: string, open: boolean): Promise<CrossActionResult> {
-  const op = await operatorFor(seasonId);
-  if (!op) return { ok: false, message: DENIED };
+  const op = await crossOperatorFor(seasonId);
+  if (!op) return { ok: false, message: CROSS_DENIED };
   if (!isUuid(formId)) return { ok: false, message: "Không tìm thấy form." };
   const { data, error } = await op.client.from("custom_forms").select("id").eq("id", formId).eq("cross_season_id", seasonId).maybeSingle();
   if (error) {
     log("form lookup failed", error);
-    return { ok: false, message: SAFE_ERROR };
+    return { ok: false, message: CROSS_SAFE_ERROR };
   }
   if (!data) return { ok: false, message: "Form này không nhận đăng ký Cross Mentoring của mùa đang chọn." };
   return setCustomFormStatus(formId, open ? "published" : "closed");

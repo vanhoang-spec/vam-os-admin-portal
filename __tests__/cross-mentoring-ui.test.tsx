@@ -6,7 +6,8 @@ import { board, group, mentee, mentor } from "./support/cross-board";
 
 const actions = vi.hoisted(() => ({
   saveCrossGroupAction: vi.fn(), deleteCrossGroupAction: vi.fn(), cancelCrossGroupAction: vi.fn(), saveCrossFieldsAction: vi.fn(),
-  setCrossFormOpenAction: vi.fn(), loadCrossAnswersAction: vi.fn(), loadCrossHistoryAction: vi.fn()
+  setCrossFormOpenAction: vi.fn(), loadCrossAnswersAction: vi.fn(), loadCrossHistoryAction: vi.fn(),
+  loadCrossMailDraftAction: vi.fn(), saveCrossMailTemplateAction: vi.fn(), sendCrossGroupMailsAction: vi.fn()
 }));
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -25,7 +26,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("bảng nhóm", () => {
-  it("thao tác theo trạng thái; không có nút gửi mail nào", () => {
+  it("thao tác theo trạng thái; nhóm Nháp không gửi mail được", () => {
     show({
       groups: [
         group("1"), group("2", { status: "finalized" }), group("3", { status: "finalized", mailStarted: true }), group("4", { status: "sent", mailStarted: true })
@@ -33,10 +34,9 @@ describe("bảng nhóm", () => {
     });
     const names = (code: string) => within(screen.getByText(code).closest("tr")!).getAllByRole("button").slice(1).map((b) => b.textContent);
     expect(names("UEHCRM0001")).toEqual(["Sửa", "Xóa"]);
-    expect(names("UEHCRM0002")).toEqual(["Sửa", "Xóa"]);
-    expect(names("UEHCRM0003")).toEqual(["Sửa thành viên", "Hủy"]);
-    expect(names("UEHCRM0004")).toEqual(["Sửa thành viên", "Hủy"]);
-    expect(screen.queryByRole("button", { name: /gửi mail/i })).toBeNull();
+    expect(names("UEHCRM0002")).toEqual(["Sửa", "Gửi mail", "Xóa"]);
+    expect(names("UEHCRM0003")).toEqual(["Sửa thành viên", "Gửi lại mail", "Hủy"]);
+    expect(names("UEHCRM0004")).toEqual(["Sửa thành viên", "Gửi lại mail", "Hủy"]);
   });
 
   it("danh mục lĩnh vực chỉ Admin thấy", () => {

@@ -36,7 +36,8 @@ export function GroupDialog({ seasonId, board, group: opened, canOverride, mente
   onMenteeFilter: (next: CrossMenteeFilter) => void;
   mentorFilter: CrossMentorFilter;
   onMentorFilter: (next: CrossMentorFilter) => void;
-  onDone: (result: CrossActionResult) => void;
+  /** `membersChanged`: để màn hình hỏi gửi mail cho người mới và báo lại Mentor. */
+  onDone: (result: CrossActionResult, membersChanged: boolean) => void;
   onClose: () => void;
 }) {
   // Bản lúc mở cửa sổ. Màn hình tự làm mới phía sau; so với bản mới sẽ tính sai "đã thêm / đã bỏ ai".
@@ -104,7 +105,7 @@ export function GroupDialog({ seasonId, board, group: opened, canOverride, mente
       } catch {
         return setError("Không gửi được yêu cầu. Kiểm tra mạng, tải lại trang xem nhóm đã được lưu chưa rồi thử lại.");
       }
-      if (result.ok) onDone(result);
+      if (result.ok) onDone(result, added.length > 0 || removed.length > 0);
       else if (result.needsQuotaConfirm) setAsk({ message: result.message, then: { finalize } });
       else setError(result.message);
     });

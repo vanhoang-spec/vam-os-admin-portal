@@ -1583,6 +1583,23 @@ export async function sendTemplatedEmail(input: {
 }
 
 /**
+ * Một thư kết quả ghép nhóm Cross Mentoring. Thân thư do renderCrossMail dựng ở máy chủ (đã thoát HTML); `mailId` là
+ * dòng cross_group_mails đã xin chỗ, để lượt gửi bị ngắt còn tra lại được thư đã đi hay chưa.
+ */
+export async function sendCrossGroupMail(input: {
+  role: "mentee" | "mentor";
+  toEmail: string;
+  mail: { subject: string; text: string; html: string };
+  mailId: string;
+}): Promise<SendEmailResult> {
+  return deliver(
+    input.role === "mentor" ? "cross_group_mentor" : "cross_group_mentee",
+    { ...input.mail, to: input.toEmail },
+    { table: "cross_group_mails", id: input.mailId }
+  );
+}
+
+/**
  * Tell one organiser that a collection period has closed.
  *
  * `related` points at nothing: the reminder is about a date, not about a row.

@@ -8,6 +8,8 @@ import { seasonLabel } from "@/lib/season-labels";
 import { CrossMentoringClient } from "./cross-client";
 
 export const dynamic = "force-dynamic";
+/** Gửi mail một nhóm là vài thư nối tiếp nhau trong một server action của trang này. */
+export const maxDuration = 60;
 
 const denied = (description: string) => <PageHeader title="Không có quyền truy cập" description={description} />;
 

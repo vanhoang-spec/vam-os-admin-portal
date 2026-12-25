@@ -300,12 +300,15 @@ export const HELP_GUIDES: Record<string, HelpGuide> = {
       "Bấm “Tạo nhóm”, tick các mentee cần gom, chọn “Lĩnh vực” (có dòng gợi ý) và “Mentor”. Chưa đủ thì bấm “Lưu nháp”; đủ mentee, Mentor và lĩnh vực thì bấm “Chốt nhóm”.",
       "Lọc bảng nhóm theo trạng thái, lĩnh vực, người tạo, ngày tạo; bấm tiêu đề cột để sắp xếp. “Xuất Excel” tải đúng các dòng đang hiện.",
       "Bấm một dòng để xem chi tiết và lịch sử nhóm. Sửa, xóa hoặc hủy ở cột “Thao tác”.",
-      "Admin bấm “Danh mục lĩnh vực” để thêm, sửa, xóa lĩnh vực của mùa."
+      "Tick các nhóm Đã chốt rồi bấm “Gửi mail các nhóm đã chọn” (hoặc “Gửi mail” ở từng dòng). Xem trước từng mail, sửa nội dung nếu cần, chọn người nhận, bấm “Gửi” rồi “Xác nhận gửi”.",
+      "Có người bị lỗi: bấm “Gửi lại mail” của nhóm, hệ thống tick sẵn đúng những người chưa nhận được.",
+      "Admin bấm “Danh mục lĩnh vực” để thêm, sửa, xóa lĩnh vực của mùa, bấm “Mẫu mail” để sửa hai mẫu mail. Điền hotline vào mẫu trước lần gửi đầu tiên."
     ],
     notes: [
       "Mở được: Super admin, Admin, Core team có phạm vi vận hành của mùa.",
       "Nhóm quá 4 mentee phải ghi lý do; bỏ người khỏi nhóm đã chốt cũng vậy. Lý do lưu vào lịch sử.",
       "Mentor được tính một nhóm khi bấm “Chốt nhóm”, theo tháng giờ Việt Nam. Mentor đã đủ thì chỉ Admin gán thêm được, sau khi xác nhận.",
+      "Nhóm chỉ chuyển “Đã gửi mail” khi Mentor và mọi mentee trong nhóm đều đã được gửi. Mỗi mail gửi hoặc lỗi đều nằm trong lịch sử nhóm.",
       "Nhóm chưa gửi mail thì xóa được và mã được cấp lại. Nhóm đã gửi mail chỉ hủy được, mã không cấp lại."
     ],
     updated: "26/12/2026"

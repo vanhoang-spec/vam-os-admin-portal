@@ -30,7 +30,7 @@ import {
 } from "@/lib/match-profile-core";
 import { readAllPagesIn } from "@/lib/paged-read";
 import { SEASON_CONFIG } from "@/lib/season-config";
-import { CURRENT_APPLICATION_SEASON_LABEL } from "@/lib/season-labels";
+import { CURRENT_APPLICATION_SEASON_LABEL, seasonLabel as buildSeasonLabel } from "@/lib/season-labels";
 import { getSupabaseServiceRoleClient } from "@/lib/supabase-server";
 
 type Row = Record<string, any>;
@@ -150,7 +150,7 @@ export function profileSourceKey(personId: string, role: ProfileRole) {
 }
 
 export type MatchProfilePage =
-  | { state: "ok"; role: ProfileRole; card: ProfileCard; seasonLabel: string }
+  | { state: "ok"; role: ProfileRole; card: ProfileCard; seasonLabel: string; cross?: boolean }
   | { state: "invalid"; message: string; seasonLabel: string };
 
 /**
@@ -175,7 +175,8 @@ export async function getMatchProfilePage(rawToken: unknown, client: any = getSu
       log("link read failed", linkError);
       return invalid;
     }
-    if (!link || !bearerTokenHashEquals(link.token_hash, tokenHash) || link.revoked_at) return invalid;
+    if (!link) return (await crossProfilePage(client, tokenHash)) ?? invalid;
+    if (!bearerTokenHashEquals(link.token_hash, tokenHash) || link.revoked_at) return invalid;
     const role = link.subject_role === "mentor" || link.subject_role === "mentee" ? (link.subject_role as ProfileRole) : null;
     if (!role) return invalid;
 
@@ -224,12 +225,51 @@ export async function getMatchProfilePage(rawToken: unknown, client: any = getSu
   }
 }
 
+/**
+ * Link trong mail Cross Mentoring (VAM00061): cùng trang, cùng thẻ hồ sơ, cổng riêng. Mở được khi nhóm đã chốt hoặc đã
+ * gửi mail (hủy thì đóng), người xem và người được xem vẫn ở trong nhóm, và người được xem chưa rút khỏi mùa. Mùa lấy
+ * theo nhóm chứ không theo mùa tuyển hiện hành: Cross Mentoring chạy cho mọi mùa. null = không mở được.
+ */
+async function crossProfilePage(client: any, tokenHash: string): Promise<MatchProfilePage | null> {
+  const one = async (query: any): Promise<Row | null> => {
+    const { data, error } = await query.maybeSingle();
+    if (error) throw error;
+    return data ?? null;
+  };
+  const link = await one(client.from("cross_profile_links").select("id,group_id,subject_role,viewer_registration_id,subject_registration_id,token_hash,revoked_at").eq("token_hash", tokenHash));
+  if (!link || !bearerTokenHashEquals(link.token_hash, tokenHash) || link.revoked_at) return null;
+  const role: ProfileRole | null = link.subject_role === "mentor" || link.subject_role === "mentee" ? link.subject_role : null;
+  if (!role) return null;
+  const group = await one(client.from("cross_groups").select("id,season_id,status,mentor_registration_id").eq("id", link.group_id));
+  if (!group || (group.status !== "finalized" && group.status !== "sent")) return null;
+  const [mentorId, menteeId] = role === "mentor" ? [link.subject_registration_id, link.viewer_registration_id] : [link.viewer_registration_id, link.subject_registration_id];
+  if (group.mentor_registration_id !== mentorId) return null;
+  if (!(await one(client.from("cross_group_members").select("id").eq("group_id", group.id).eq("registration_id", menteeId).is("ended_at", null)))) return null;
+
+  const subject = await one(client.from(role === "mentor" ? "cross_mentor_registrations" : "cross_mentee_registrations").select("person_id").eq("id", link.subject_registration_id));
+  if (!subject?.person_id) return null;
+  const personId = String(subject.person_id);
+  const seasonId = String(group.season_id);
+  const { data: memberships, error } = await client.from("person_season_memberships").select("status").eq("person_id", personId).eq("season_id", seasonId).eq("role", role);
+  if (error) throw error;
+  if ((memberships ?? []).some((m: Row) => INACTIVE_MEMBERSHIP.has(String(m.status)))) return null;
+
+  const [season, all] = await Promise.all([
+    one(client.from("seasons").select("code").eq("id", seasonId)),
+    loadProfileSources(client, seasonId, [{ personId, role }])
+  ]);
+  const sources = all.get(profileSourceKey(personId, role));
+  if (!season || !sources) return null;
+  await recordView(client, String(link.id), "cross_profile_links");
+  return { state: "ok", role, card: sources.card(sources.contact), seasonLabel: buildSeasonLabel(String(season.code)), cross: true };
+}
+
 /** Ghi hẹp đúng hai cột mốc mở link. Hỏng thì bỏ qua — trang vẫn phải hiện. */
-async function recordView(client: any, linkId: string) {
+async function recordView(client: any, linkId: string, table: "match_profile_links" | "cross_profile_links" = "match_profile_links") {
   const now = new Date().toISOString();
   try {
-    await client.from("match_profile_links").update({ first_viewed_at: now }).eq("id", linkId).is("first_viewed_at", null);
-    await client.from("match_profile_links").update({ last_viewed_at: now }).eq("id", linkId);
+    await client.from(table).update({ first_viewed_at: now }).eq("id", linkId).is("first_viewed_at", null);
+    await client.from(table).update({ last_viewed_at: now }).eq("id", linkId);
   } catch (error) {
     log("view stamp failed", error);
   }
