@@ -13,7 +13,8 @@ import { AI_TIMEOUT_MS, AiError, parseAiJson, type AiMessage, type AiResult, typ
  * "server-only"` ở trên khiến build LỖI ngay nếu ai đó lỡ import file này vào
  * component client.
  *
- * Biến môi trường (đặt trên Vercel, không bao giờ có tiền tố NEXT_PUBLIC_):
+ * Biến môi trường (đặt ở /srv/vam/.env.app trên VPS, không bao giờ có tiền tố NEXT_PUBLIC_;
+ * sửa xong phải `docker compose up -d app` để container nhận giá trị mới):
  *   DEEPSEEK_API_KEY
  *   DEEPSEEK_MODEL      (tuỳ chọn — mặc định deepseek-chat)
  *   DEEPSEEK_BASE_URL   (tuỳ chọn)

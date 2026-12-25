@@ -1,36 +1,38 @@
 /**
- * VAM00053 đợt 1: chạy một lần Quét (I/O). Phần thuần ở mentee-needs-core.ts.
- *
- * DB và AI được tiêm vào (`MenteeNeedsDeps`) để test chạy bằng bản giả, không gọi
- * DeepSeek thật (mỗi lần quét thật tốn phí).
+ * Chạy một lần Quét. DB và AI được tiêm vào (`MenteeNeedsDeps`) để test chạy bằng bản giả,
+ * không gọi DeepSeek thật (mỗi lần quét thật tốn phí).
  */
 import {
+  ANALYSIS_VERSION,
+  NEED_CATEGORIES,
   PROFILE_SOURCE,
+  RECAP_SOURCE,
   SCAN_LIMITS,
-  aggregate,
-  applyTopics,
   chunk,
   contentHash,
-  estimateTokens,
-  labelPrompt,
-  parseLabels,
-  pickNewProfiles,
-  topicPrompt,
+  countPeople,
+  groupEvidence,
+  insightPrompt,
+  parseInsights,
+  parseSignals,
+  profileToText,
+  recapContent,
+  recapToText,
+  reviewProfiles,
+  reviewRecaps,
+  signalPrompt,
+  sourceStats,
+  type GroupResult,
   type MenteeProfileRow,
-  type NeedLabel,
-  type ScanSummary
+  type RecapRow,
+  type ScanResultV2,
+  type SourceKind,
+  type SourceLabel
 } from "./core";
+import { buildScrubber } from "./pii";
 import type { AiMessage, AiUsage } from "@/lib/ai/types";
 
-export type LabelInsert = {
-  source: string;
-  source_id: string;
-  person_id: string | null;
-  content_hash: string;
-  category: number;
-  needs: string[];
-  model: string | null;
-};
+export type LabelWrite = SourceLabel & { model: string | null; scanned_at: string };
 
 export type ScanRecord = {
   season_id: string | null;
@@ -41,93 +43,160 @@ export type ScanRecord = {
   prompt_tokens: number;
   completion_tokens: number;
   total_mentees: number;
-  result: ScanSummary;
+  result: ScanResultV2;
+};
+
+export type SourceData = {
+  profiles: MenteeProfileRow[];
+  profileLabels: SourceLabel[];
+  /** Mọi trạng thái, kể cả đã xoá mềm. */
+  recaps: RecapRow[];
+  recapLabels: SourceLabel[];
 };
 
 export type MenteeNeedsDeps = {
-  /** Hồ sơ mentee trong phạm vi (seasonId null = tất cả mùa). */
-  loadProfiles(seasonId: string | null): Promise<MenteeProfileRow[]>;
-  /** Nhãn hồ sơ đã có, theo id hồ sơ. */
-  loadLabels(sourceIds: string[]): Promise<(NeedLabel & { source_id: string })[]>;
-  saveLabels(rows: LabelInsert[]): Promise<void>;
+  /** seasonId null = tất cả mùa. */
+  loadSources(seasonId: string | null): Promise<SourceData>;
+  /** Danh bạ person_id → họ tên, CHỈ để lọc tên khỏi văn bản gửi AI. */
+  loadNames(): Promise<Map<string, string>>;
+  saveLabels(rows: LabelWrite[]): Promise<void>;
+  setRecapState(sourceIds: string[], state: "active" | "removed", at: string): Promise<void>;
   saveScan(row: ScanRecord): Promise<void>;
   ai(messages: AiMessage[]): Promise<{ json: unknown; usage: AiUsage | null }>;
   model: string | null;
 };
 
-export type ScanOutcome = { newLabeled: number; remaining: number; summary: ScanSummary; promptTokens: number; completionTokens: number };
+export type ScanOutcome = { newProfiles: number; newRecaps: number; remaining: number; failed: number; failedGroups: number; result: ScanResultV2 };
+
+type Job = { source: SourceKind; id: string; personId: string | null; seasonId: string | null; hash: string; text: string; editCount: number };
 
 export async function runMenteeNeedsScan(
   deps: MenteeNeedsDeps,
   scope: { seasonId: string | null; seasonLabel: string; actorId: string | null }
 ): Promise<ScanOutcome> {
-  const profiles = await deps.loadProfiles(scope.seasonId);
-  const ids = profiles.map((p) => p.id);
-  const existing = await deps.loadLabels(ids);
-  const labeledIds = new Set(existing.map((l) => l.source_id));
-  const { picked, remaining: overCap } = pickNewProfiles(profiles, labeledIds);
+  const [data, names] = await Promise.all([deps.loadSources(scope.seasonId), deps.loadNames()]);
+  // Danh bạ trống nghĩa là không lọc được họ tên: dừng, đừng gửi.
+  if (names.size === 0 && data.profiles.length + data.recaps.length > 0) throw new Error("Không đọc được danh bạ để lọc họ tên.");
+  const scrub = buildScrubber(Array.from(names.values()));
+  const nameOf = (id: string | null) => (id ? names.get(id) ?? null : null);
+  const now = new Date().toISOString();
 
-  // Trần token: cắt bớt hồ sơ khi tổng ước tính vượt trần; phần bị cắt để lần sau.
-  let budget = 0;
-  const withinBudget = picked.filter((p) => {
-    budget += estimateTokens(p.text) + 10;
-    return budget <= SCAN_LIMITS.maxPromptTokensPerScan;
+  const profileReview = reviewProfiles(data.profiles, data.profileLabels);
+  const recapReview = reviewRecaps(data.recaps, data.recapLabels);
+
+  const newlyRemoved = recapReview.removed.filter((l) => l.source_state !== "removed");
+  if (newlyRemoved.length > 0) await deps.setRecapState(newlyRemoved.map((l) => l.source_id), "removed", now);
+  const restored = recapReview.current.filter((l) => l.source_state === "removed");
+  if (restored.length > 0) await deps.setRecapState(restored.map((l) => l.source_id), "active", now);
+
+  const recapQueue = [
+    ...recapReview.edited.map(({ row, label }) => ({ row, editCount: label.edit_count + 1 })),
+    ...recapReview.fresh.map((row) => ({ row, editCount: 0 }))
+  ];
+  const recapJobs: Job[] = recapQueue.slice(0, SCAN_LIMITS.maxRecapsPerScan).map(({ row, editCount }) => ({
+    source: RECAP_SOURCE,
+    id: row.id,
+    personId: row.mentee_person_id,
+    seasonId: row.season_id,
+    hash: contentHash(recapContent(row) ?? ""),
+    text: recapToText(row, scrub, [nameOf(row.mentee_person_id), nameOf(row.mentor_person_id)]),
+    editCount
+  }));
+  const profileJobs: Job[] = profileReview.pending.slice(0, SCAN_LIMITS.maxProfilesPerScan).map((row) => {
+    const body = profileToText(row, scrub, nameOf(row.person_id));
+    return { source: PROFILE_SOURCE, id: row.id, personId: row.person_id, seasonId: null, hash: contentHash(body), text: body, editCount: 0 };
   });
-  const remaining = overCap + (picked.length - withinBudget.length);
 
   let promptTokens = 0;
   let completionTokens = 0;
-  const addUsage = (u: AiUsage | null) => {
-    promptTokens += u?.promptTokens ?? 0;
-    completionTokens += u?.completionTokens ?? 0;
+  const ask = async (messages: AiMessage[]) => {
+    const { json, usage } = await deps.ai(messages);
+    promptTokens += usage?.promptTokens ?? 0;
+    completionTokens += usage?.completionTokens ?? 0;
+    return json;
   };
 
-  const newLabels: LabelInsert[] = [];
-  const batches = chunk(withinBudget, SCAN_LIMITS.profilesPerCall);
-  const results = await Promise.all(
-    batches.map(async (batch) => {
-      const aliased = batch.map((b, i) => ({ alias: `p${i + 1}`, ...b }));
-      const { json, usage } = await deps.ai(labelPrompt(aliased));
-      return { aliased, labels: parseLabels(json, new Set(aliased.map((a) => a.alias))), usage };
-    })
-  );
-  for (const { aliased, labels, usage } of results) {
-    addUsage(usage);
-    for (const a of aliased) {
-      const got = labels.get(a.alias);
-      if (!got) continue; // AI bỏ sót: chưa gắn nhãn, lần quét sau quét lại
-      newLabels.push({
-        source: PROFILE_SOURCE,
-        source_id: a.row.id,
-        person_id: a.row.person_id,
-        content_hash: contentHash(a.text),
-        category: got.category,
-        needs: got.needs,
-        model: deps.model
+  // Từng lời gọi lưu riêng: một lời gọi hỏng không làm mất phần đã trả tiền của các lời gọi khác.
+  const saved: LabelWrite[] = [];
+  const runBatch = async (batch: Job[]) => {
+    const aliased = batch.map((job, i) => ({ alias: `p${i + 1}`, job }));
+    const json = await ask(signalPrompt(batch[0].source, aliased.map(({ alias, job }) => ({ alias, text: job.text }))));
+    const found = parseSignals(json, new Set(aliased.map((a) => a.alias)));
+    const rows: LabelWrite[] = [];
+    for (const { alias, job } of aliased) {
+      const signals = found.get(alias);
+      if (!signals) continue; // AI bỏ sót: chưa ghi, lần quét sau làm lại
+      rows.push({
+        source: job.source,
+        source_id: job.id,
+        person_id: job.personId,
+        season_id: job.seasonId,
+        content_hash: job.hash,
+        signals,
+        analysis_version: ANALYSIS_VERSION,
+        source_state: "active",
+        edit_count: job.editCount,
+        removed_at: null,
+        model: deps.model,
+        scanned_at: now
       });
     }
-  }
-  if (newLabels.length > 0) await deps.saveLabels(newLabels);
+    if (rows.length > 0) await deps.saveLabels(rows);
+    saved.push(...rows);
+  };
+  const batches = [...chunk(recapJobs, SCAN_LIMITS.recapsPerCall), ...chunk(profileJobs, SCAN_LIMITS.profilesPerCall)];
+  const settled = await Promise.allSettled(batches.map(runBatch));
+  const firstError = settled.find((s): s is PromiseRejectedResult => s.status === "rejected");
+  if (firstError && saved.length === 0) throw firstError.reason;
 
-  const allLabels: NeedLabel[] = [...existing, ...newLabels];
-  const totalMentees = new Set(profiles.map((p) => p.person_id ?? p.id)).size;
-  let summary = aggregate(allLabels, totalMentees);
-  if (summary.categories.some((c) => c.category !== 0 && c.needs.length > 0)) {
-    const { json, usage } = await deps.ai(topicPrompt(summary));
-    addUsage(usage);
-    summary = applyTopics(summary, json);
-  }
+  const savedProfiles = saved.filter((l) => l.source === PROFILE_SOURCE);
+  const savedRecaps = saved.filter((l) => l.source === RECAP_SOURCE);
+  const merge = (old: SourceLabel[], fresh: SourceLabel[]) => {
+    const ids = new Set(fresh.map((l) => l.source_id));
+    return [...fresh, ...old.filter((l) => !ids.has(l.source_id))];
+  };
+  const profileLabels = merge(data.profileLabels, savedProfiles);
+  const recapLabels = merge(data.recapLabels, savedRecaps);
 
+  // Recap đã xoá, hoặc đã sửa mà chưa kịp đọc lại, không góp vào kết quả mới.
+  const contributing = [...reviewRecaps(data.recaps, recapLabels).current, ...profileLabels];
+  const groupError: { reason?: unknown } = {};
+  const groups: GroupResult[] = await Promise.all(
+    NEED_CATEGORIES.map(async ({ id, label }): Promise<GroupResult> => {
+      const evidence = groupEvidence(contributing, id);
+      if (countPeople(evidence) < SCAN_LIMITS.minPeoplePerInsight) return { category: id, label, status: "insufficient", insights: [] };
+      try {
+        const insights = parseInsights(await ask(insightPrompt(id, evidence)), id, evidence);
+        return { category: id, label, status: insights.length > 0 ? "ok" : "insufficient", insights };
+      } catch (error) {
+        groupError.reason = error;
+        return { category: id, label, status: "error", insights: [] };
+      }
+    })
+  );
+  // Không nhóm nào tổng hợp được thì báo lỗi, đừng ghi một lần quét rỗng vào lịch sử.
+  if (groupError.reason && !groups.some((g) => g.status === "ok")) throw groupError.reason;
+
+  const stats = sourceStats(data.profiles, profileLabels, data.recaps, recapLabels);
+  const result: ScanResultV2 = { version: 2, stats, groups };
+  const remaining = stats.profilesPending + stats.recapsNew + stats.recapsEditedPending;
   await deps.saveScan({
     season_id: scope.seasonId,
     season_label: scope.seasonLabel,
     created_by: scope.actorId,
-    new_labeled: newLabels.length,
+    new_labeled: saved.length,
     remaining,
     prompt_tokens: promptTokens,
     completion_tokens: completionTokens,
-    total_mentees: totalMentees,
-    result: summary
+    total_mentees: new Set(data.profiles.map((p) => p.person_id ?? p.id)).size,
+    result
   });
-  return { newLabeled: newLabels.length, remaining, summary, promptTokens, completionTokens };
+  return {
+    newProfiles: savedProfiles.length,
+    newRecaps: savedRecaps.length,
+    remaining,
+    failed: recapJobs.length + profileJobs.length - saved.length,
+    failedGroups: groups.filter((g) => g.status === "error").length,
+    result
+  };
 }
