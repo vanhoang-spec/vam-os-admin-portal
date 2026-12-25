@@ -53,6 +53,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   "/": Home,
   "/operations": LineChart,
   "/operations/tasks": ClipboardList,
+  "/operations/cross-mentoring": Handshake,
   "/operations/monthly": BarChart3,
   "/operations/intelligence": LineChart,
   "/operations/emails": Mail,

@@ -8,9 +8,9 @@ describe("season labels and P0 visibility", () => {
     expect(seasonLabel("UEHM-S11")).toBe("Mùa 11");
   });
 
-  it("shows the selector only on the seven season-aware routes", () => {
+  it("shows the selector only on the eight season-aware routes", () => {
     expect(
-      ["/", "/mentors", "/mentees", "/matches", "/operations", "/operations/tasks", "/participant-accounts"].every(
+      ["/", "/mentors", "/mentees", "/matches", "/operations", "/operations/tasks", "/operations/cross-mentoring", "/participant-accounts"].every(
         isSeasonAwarePath
       )
     ).toBe(true);

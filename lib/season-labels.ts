@@ -7,6 +7,7 @@ const SEASON_AWARE_PATHS = new Set([
   "/matches",
   "/operations",
   "/operations/tasks",
+  "/operations/cross-mentoring",
   // Lời mời tài khoản làm việc theo từng mùa: người vận hành chọn mùa rồi mới
   // thấy danh sách mentor/mentee của mùa đó.
   "/participant-accounts"

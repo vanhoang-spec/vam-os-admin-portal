@@ -291,6 +291,25 @@ export const HELP_GUIDES: Record<string, HelpGuide> = {
     ],
     updated: "02/10/2026"
   },
+  "/operations/cross-mentoring": {
+    title: "Cross Mentoring",
+    summary: "Gom đăng ký của Mentee thành nhóm, gán Cross Mentor và chốt nhóm, theo “Mùa vận hành” đang chọn.",
+    steps: [
+      "Bật công tắc ở “Form Mentee”, “Form Mentor” để mở nhận đăng ký, tắt để đóng. Sửa câu hỏi thì bấm tên form.",
+      "Bấm “Xem đăng ký Mentee” hoặc “Xem đăng ký Mentor” để lọc, tìm; bấm một dòng để đọc đủ câu trả lời. “Chờ lâu” là đăng ký chờ gom quá 14 ngày.",
+      "Bấm “Tạo nhóm”, tick các mentee cần gom, chọn “Lĩnh vực” (có dòng gợi ý) và “Mentor”. Chưa đủ thì bấm “Lưu nháp”; đủ mentee, Mentor và lĩnh vực thì bấm “Chốt nhóm”.",
+      "Lọc bảng nhóm theo trạng thái, lĩnh vực, người tạo, ngày tạo; bấm tiêu đề cột để sắp xếp. “Xuất Excel” tải đúng các dòng đang hiện.",
+      "Bấm một dòng để xem chi tiết và lịch sử nhóm. Sửa, xóa hoặc hủy ở cột “Thao tác”.",
+      "Admin bấm “Danh mục lĩnh vực” để thêm, sửa, xóa lĩnh vực của mùa."
+    ],
+    notes: [
+      "Mở được: Super admin, Admin, Core team có phạm vi vận hành của mùa.",
+      "Nhóm quá 4 mentee phải ghi lý do; bỏ người khỏi nhóm đã chốt cũng vậy. Lý do lưu vào lịch sử.",
+      "Mentor được tính một nhóm khi bấm “Chốt nhóm”, theo tháng giờ Việt Nam. Mentor đã đủ thì chỉ Admin gán thêm được, sau khi xác nhận.",
+      "Nhóm chưa gửi mail thì xóa được và mã được cấp lại. Nhóm đã gửi mail chỉ hủy được, mã không cấp lại."
+    ],
+    updated: "26/12/2026"
+  },
   "/operations/issues/mentee": {
     title: "Mentee's issue",
     summary: "Báo cáo mentor gửi ban tổ chức về mentee của mình (chưa liên hệ, quá bận, im lặng, nhiều lần huỷ hẹn…), để Core team và Support team theo dõi và xử lý.",
