@@ -78,7 +78,7 @@ export function MenteePanel({ seasonId, rows, options, filter, onFilter, onClose
       ) : (
         <>
           <MenteeFilters value={filter} onChange={onFilter} options={options} count={shown.length} />
-          <div className="overflow-x-auto rounded-md border border-vam-line">
+          <div className="vam-table-frame rounded-md border border-vam-line">
             <table className="w-full min-w-[900px] divide-y divide-vam-line">
               <thead className="bg-slate-50">
                 <tr>{["Mã", "Họ tên", "Ngành", "Vấn đề", "Mức độ", "Hình thức", "Trạng thái", "Số nhóm"].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>
@@ -212,7 +212,7 @@ export function MentorPanel({ seasonId, rows, options, filter, onFilter, onClose
       ) : (
         <>
           <MentorFilters value={filter} onChange={onFilter} options={options} count={shown.length} />
-          <div className="overflow-x-auto rounded-md border border-vam-line">
+          <div className="vam-table-frame rounded-md border border-vam-line">
             <table className="w-full min-w-[900px] divide-y divide-vam-line">
               <thead className="bg-slate-50">
                 <tr>{["Họ tên", "Công ty", "Chức danh", "Nhóm ngành", "Chủ đề", "Hình thức", "Nhóm trong tháng"].map((h) => <th key={h} scope="col" className={th}>{h}</th>)}</tr>

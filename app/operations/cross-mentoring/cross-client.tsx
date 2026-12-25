@@ -183,7 +183,7 @@ export function CrossMentoringClient({ seasonId, board, access, nowMs }: {
             </div>
           </div>
           {shown.length ? (
-            <div className="overflow-x-auto">
+            <div className="vam-table-frame">
               <table className="w-full min-w-[860px] divide-y divide-vam-line text-sm">
                 <thead className="bg-slate-50">
                   <tr>
