@@ -70,10 +70,10 @@ async function loadProfiles(db: SupabaseClient, seasonId: string | null): Promis
       db.from("person_season_memberships").select("person_id").eq("season_id", seasonId).eq("role", "mentee").order("id").range(a, b)
     );
     const ids = Array.from(new Set(members.map((m) => m.person_id).filter((id): id is string => Boolean(id))));
-    base = await byIds<Base>("mentee_profiles", ids, (part) => db.from("mentee_profiles").select(columns).eq("is_sandbox", false).in("person_id", part));
+    base = await byIds<Base>("mentee_profiles", ids, (part) => db.from("mentee_profiles").select(columns).in("person_id", part));
   } else {
     base = await allPages<Base>("mentee_profiles", (a, b) =>
-      db.from("mentee_profiles").select(columns).eq("is_sandbox", false).order("id").range(a, b)
+      db.from("mentee_profiles").select(columns).order("id").range(a, b)
     );
   }
 
@@ -96,8 +96,7 @@ export async function loadSources(db: SupabaseClient, seasonId: string | null): 
     allPages<RecapRow>("mentoring_recaps", (a, b) => {
       const q = db
         .from("mentoring_recaps")
-        .select("id,season_id,mentee_person_id,mentor_person_id,meeting_date,status,post_content,recap_note")
-        .eq("is_sandbox", false);
+        .select("id,season_id,mentee_person_id,mentor_person_id,meeting_date,status,post_content,recap_note");
       return (seasonId ? q.eq("season_id", seasonId) : q)
         .order("meeting_date", { ascending: false, nullsFirst: false })
         .order("id")
