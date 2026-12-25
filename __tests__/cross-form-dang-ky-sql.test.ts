@@ -65,7 +65,6 @@ beforeAll(async () => {
     insert into custom_forms(id, status, one_per_email) values
       ('${MENTEE_FORM}', 'draft', false), ('${MENTOR_FORM}', 'draft', true), ('${OTHER_FORM}', 'published', true);
   `);
-  await db.exec(read("20261218090000_sandbox_guard.sql"));
   await db.exec("insert into people values ('" + PERSON + "', 'An.Nguyen@Example.test', '0900 000.001', null)");
   await db.exec(read("20261222090000_cross_mentoring.sql"));
   await db.exec(SQL);
@@ -144,13 +143,6 @@ describe("mentee", () => {
     expect(await rows("select 1 from custom_form_responses")).toEqual([]);
     expect(await rows("select 1 from cross_mentee_registrations")).toEqual([]);
     expect(await submit("mentee", menteeAnswers())).toBe("inserted");
-  });
-
-  it("hồ sơ của khu thử không tính là khớp", async () => {
-    await db.exec("update people set is_sandbox = true");
-    await submit("mentee", menteeAnswers());
-    await db.exec("update people set is_sandbox = false");
-    expect(await rows("select person_id from cross_mentee_registrations")).toEqual([{ person_id: null }]);
   });
 });
 

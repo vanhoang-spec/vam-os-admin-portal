@@ -21,12 +21,9 @@ import { logoutAction } from "@/app/login/actions";
  */
 export function ParticipantShell({
   displayName,
-  hideLogout = false,
   children
 }: {
   displayName: string | null;
-  /** Đang "Xem như Mentor": đăng xuất là thao tác ghi, bị chặn — thoát bằng thanh báo. */
-  hideLogout?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -47,7 +44,6 @@ export function ParticipantShell({
             {/* Dùng lại đúng thao tác đăng xuất của ban tổ chức. Nó xoá cookie
                 và gọi Supabase kết thúc phiên; viết một đường thứ hai nghĩa là
                 có hai chỗ phải nhớ sửa khi cách kết thúc phiên thay đổi. */}
-            {hideLogout ? null : (
             <form action={logoutAction}>
               <button
                 type="submit"
@@ -56,7 +52,6 @@ export function ParticipantShell({
                 Đăng xuất
               </button>
             </form>
-            )}
           </div>
         </div>
       </header>

@@ -13,7 +13,6 @@ import { CROSS_DEFAULT_FIELDS, crossFinalizeProblems, crossGroupCode, crossMonth
 
 const read = (name: string) => readFileSync(path.resolve("supabase/migrations", name), "utf8");
 const SQL = read("20261222090000_cross_mentoring.sql");
-const SANDBOX_SQL = read("20261218090000_sandbox_guard.sql");
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const S11 = uuid(11);
@@ -128,7 +127,6 @@ beforeAll(async () => {
         from unnest(array['${ADMIN}', '${CORE}', '${SUPPORT}', '${INACTIVE}']::uuid[]) u, unnest(array['${S11}', '${S12}']) s;
     insert into admin_scope_access values ('${CORE_S11_ONLY}', 'active', '${S11}', 'operations');
   `);
-  await db.exec(SANDBOX_SQL);
   await db.exec(SQL);
 }, 60000);
 
@@ -561,16 +559,6 @@ describe("quyền", () => {
         await db.exec("reset role");
       }
     }
-  });
-
-  it("chế độ thử không ghi được, không tiêu mã thật", async () => {
-    await db.query("select set_config('request.headers', $1, false)", [JSON.stringify({ "x-vam-sandbox": "1" })]);
-    try {
-      await expect(create()).rejects.toThrow(/VAM_SANDBOX/);
-    } finally {
-      await db.query("select set_config('request.headers', '', false)");
-    }
-    expect((await create()).code).toBe("UEHCRM0001");
   });
 });
 

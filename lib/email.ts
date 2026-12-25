@@ -1,7 +1,5 @@
 import "server-only";
 
-import { isSandboxRequest } from "@/lib/sandbox-fetch";
-import { routeSandboxEmail, SANDBOX_EMAIL_ENV } from "@/lib/sandbox-core";
 import { getSupabaseServiceRoleClient } from "@/lib/supabase-server";
 import type { ParticipationRole } from "@/lib/recruitment-permissions-core";
 import {
@@ -215,8 +213,8 @@ async function deliver(
   // ── main-only (claim-before-send). Giữ tham số này khi merge stack. ────────
   claimedRowId?: string | null
 ): Promise<SendEmailResult> {
-  const realTo = normalizeEmailAddress(message.to);
-  if (!realTo) {
+  const to = normalizeEmailAddress(message.to);
+  if (!to) {
     await logOutboundEmail({
       kind,
       toEmail: String(message.to ?? "").slice(0, 200),
@@ -229,29 +227,6 @@ async function deliver(
     });
     return { ok: false, skipped: false, reason: "Địa chỉ email không hợp lệ" };
   }
-
-  // VAM00058 khu thử: ở chế độ thử thư chỉ tới hộp thư thử, không bao giờ tới người thật.
-  const route = routeSandboxEmail({
-    sandbox: await isSandboxRequest(),
-    to: realTo,
-    subject: message.subject,
-    redirectTo: process.env[SANDBOX_EMAIL_ENV]
-  });
-  if (!route.send) {
-    await logOutboundEmail({
-      kind,
-      toEmail: realTo,
-      subject: message.subject,
-      status: "skipped",
-      error: route.reason,
-      relation,
-      batchId,
-      claimedRowId
-    });
-    return { ok: true, skipped: true, reason: route.reason };
-  }
-  const to = route.to;
-  message = { ...message, subject: route.subject };
 
   const gate = evaluateEmailGate(process.env);
   if (!gate.canSend) {

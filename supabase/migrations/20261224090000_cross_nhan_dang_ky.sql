@@ -59,7 +59,6 @@ create index if not exists cross_form_misses_time_idx on public.cross_form_misse
 alter table public.cross_form_misses enable row level security;
 revoke all on public.cross_form_misses from public, anon, authenticated, service_role;
 grant select, insert, delete on public.cross_form_misses to service_role;
-select public.vam_sandbox_attach('public.cross_form_misses', false);
 
 -- ── Hàm ─────────────────────────────────────────────────────────────────────
 
@@ -73,7 +72,7 @@ as $$
   select nullif(regexp_replace(regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g'), '^84(0?)([0-9]{9})$', '0\2'), '')
 $$;
 
--- Hồ sơ khớp CẢ email lẫn số điện thoại. Hồ sơ của khu thử không tính.
+-- Hồ sơ khớp CẢ email lẫn số điện thoại.
 create or replace function public.vam_cross_find_person(p_email text, p_phone text)
 returns uuid
 language sql
@@ -85,7 +84,6 @@ as $$
    where lower(p.email_primary::text) = lower(btrim(p_email))
      and public.vam_cross_phone_key(p_phone) is not null
      and public.vam_cross_phone_key(p_phone) in (public.vam_cross_phone_key(p.phone_primary), public.vam_cross_phone_key(p.phone_raw))
-     and not p.is_sandbox
    limit 1
 $$;
 

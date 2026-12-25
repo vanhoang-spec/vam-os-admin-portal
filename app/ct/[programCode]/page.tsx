@@ -4,8 +4,6 @@ import { getCurrentSupabaseAuthUser, hasAnyAdminUserRow } from "@/lib/admin-auth
 import { resolveParticipantIdentity } from "@/lib/participant-auth";
 import { getParticipantProgram, participantRoleLabel } from "@/lib/participant-home";
 import { formatTimeRange } from "@/lib/utils";
-import { getActiveSandboxSession } from "@/lib/sandbox";
-import { getActiveMentorPreview } from "@/lib/mentor-preview";
 
 export const dynamic = "force-dynamic";
 
@@ -21,15 +19,10 @@ export const dynamic = "force-dynamic";
  * này" — hai câu trả lời giống nhau, vì phân biệt chúng là nói cho người ta
  * biết chương trình nào có tồn tại.
  */
-/**
- * Người mà trang này hiển thị dữ liệu của. Admin đang "Xem như Mentor"
- * (VAM00058) → mentor đã chọn; còn lại → chính người đăng nhập.
- */
-async function resolveViewerPersonId(): Promise<string | Error> {
-  const sandbox = await getActiveSandboxSession();
-  if (sandbox) return sandbox.personId;
-  const preview = await getActiveMentorPreview();
-  if (preview) return preview.personId;
+export default async function ParticipantProgramPage(props: {
+  params: Promise<{ programCode: string }>;
+}) {
+  const params = await props.params;
 
   const authUser = await getCurrentSupabaseAuthUser();
   if (!authUser?.id) redirect("/login");
@@ -39,7 +32,7 @@ async function resolveViewerPersonId(): Promise<string | Error> {
   try {
     wasStaff = await hasAnyAdminUserRow(authUser);
   } catch {
-    return new Error("staff");
+    return <ErrorNotice />;
   }
   if (wasStaff) notFound();
 
@@ -47,21 +40,11 @@ async function resolveViewerPersonId(): Promise<string | Error> {
     authUserId: authUser.id,
     authEmail: authUser.email ?? null
   });
-  if (identity.error) return new Error("identity");
+  if (identity.error) return <ErrorNotice />;
   if (!identity.personId) notFound();
-  return identity.personId;
-}
-
-export default async function ParticipantProgramPage(props: {
-  params: Promise<{ programCode: string }>;
-}) {
-  const params = await props.params;
-
-  const personId = await resolveViewerPersonId();
-  if (personId instanceof Error) return <ErrorNotice />;
 
   const { view, error } = await getParticipantProgram({
-    personId,
+    personId: identity.personId,
     programCode: params.programCode
   });
 

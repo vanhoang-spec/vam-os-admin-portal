@@ -102,14 +102,8 @@ describe("dấu chọn khung màn hình", () => {
     const branch = code.slice(code.indexOf('session.kind === "signed_in"'));
     expect(branch).toContain("x-vam-participant-route");
 
-    // Ngoại lệ duy nhất (VAM00058): admin đang "Xem như Mentor" trên đường
-    // participant, hoặc đang ở khu thử (đợt 2). Bỏ đúng khối đó ra rồi kiểm phần còn lại.
     const beforeBranch = code.slice(0, code.indexOf('session.kind === "signed_in"'));
-    const previewStart = beforeBranch.indexOf("if ((hasMentorPreviewCookie || request.cookies.has(SANDBOX_COOKIE)) && isParticipantPath(");
-    expect(previewStart).toBeGreaterThan(-1);
-    const previewEnd = beforeBranch.indexOf("return session.response;", previewStart);
-    const outsidePreview = beforeBranch.slice(0, previewStart) + beforeBranch.slice(previewEnd);
-    expect(outsidePreview).not.toContain('requestHeaders.set("x-vam-participant-route"');
+    expect(beforeBranch).not.toContain('requestHeaders.set("x-vam-participant-route"');
   });
 });
 
