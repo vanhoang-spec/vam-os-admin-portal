@@ -151,6 +151,10 @@ export type PageOrder =
  *   interview_sessions            supabase/migrations/20260924190000 create table (id uuid primary key)
  *   mentee_interview_bookings     supabase/migrations/20260924190000 create table (id uuid primary key)
  *   mentee_interview_invites      supabase/migrations/20260924190000 create table (id uuid primary key)
+ *   cross_groups / cross_group_members /
+ *   cross_mentee_registrations /
+ *   cross_mentor_registrations    supabase/migrations/20261222090000 create table (id uuid primary key)
+ *   cross_group_mails             supabase/migrations/20261226150000 create table (id uuid primary key)
  *   custom_forms /
  *   custom_form_responses         supabase/migrations/20261015200000 create table (id uuid primary key)
  *   custom_form_roster_decisions  supabase/migrations/20261208090000 create table (id uuid primary key)
@@ -173,6 +177,11 @@ export const PAGE_ORDER = {
   application_decisions: { strategy: "keyset", key: "id" },
   application_reviews: { strategy: "keyset", key: "id" },
   applications: { strategy: "keyset", key: "id" },
+  cross_group_mails: { strategy: "keyset", key: "id" },
+  cross_group_members: { strategy: "keyset", key: "id" },
+  cross_groups: { strategy: "keyset", key: "id" },
+  cross_mentee_registrations: { strategy: "keyset", key: "id" },
+  cross_mentor_registrations: { strategy: "keyset", key: "id" },
   custom_form_mentor_sends: { strategy: "keyset", key: "id" },
   custom_form_responses: { strategy: "keyset", key: "id" },
   custom_form_roster_decisions: { strategy: "keyset", key: "id" },

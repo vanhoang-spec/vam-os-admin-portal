@@ -24,7 +24,7 @@ export default async function MatchProfilePage(props: { params: Promise<{ token:
   const { token } = await props.params;
   const data = await getMatchProfilePage(token);
   const heading =
-    data.state === "ok" ? (data.role === "mentor" ? "Hồ sơ Mentor đồng hành" : "Hồ sơ Mentee đồng hành") : "Hồ sơ người đồng hành";
+    data.state === "ok" ? (data.cross && data.role === "mentor" ? "Hồ sơ Cross Mentor" : data.role === "mentor" ? "Hồ sơ Mentor đồng hành" : "Hồ sơ Mentee đồng hành") : "Hồ sơ người đồng hành";
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-6 sm:px-6">
@@ -38,7 +38,7 @@ export default async function MatchProfilePage(props: { params: Promise<{ token:
           <>
             <MatchProfileCard card={data.card} />
             <p className="text-xs leading-5 text-slate-500" data-testid="profile-privacy-note">
-              Hồ sơ này chỉ dành cho bạn — người đồng hành trong cặp Mentoring. Vui lòng không chia sẻ đường dẫn,
+              Hồ sơ này chỉ dành cho bạn — {data.cross ? "thành viên nhóm Cross Mentoring" : "người đồng hành trong cặp Mentoring"}. Vui lòng không chia sẻ đường dẫn,
               số điện thoại hay email trong hồ sơ cho người khác.
             </p>
           </>

@@ -210,6 +210,20 @@ export const PENDING_PRODUCTION_MIGRATION_RPCS: readonly string[] = [
   // Production TRƯỚC khi merge.
   "vam_cross_submit_registration",
   "vam_cross_mentee_states",
+  // Cross Mentoring giai đoạn 3 (VAM00061): màn hình vận hành. Lưu nhóm trong một giao dịch — migration
+  // 20261226090000_cross_luu_nhom.sql; các hàm còn lại ở 20261222090000. Cả ba file phải áp Production TRƯỚC khi merge.
+  "vam_cross_save_group",
+  "vam_cross_cancel_group",
+  "vam_cross_delete_group",
+  "vam_cross_set_fields",
+  "vam_cross_fields",
+  "vam_cross_mentor_usage",
+  // Cross Mentoring giai đoạn 4 (VAM00061): gửi mail — migration 20261226150000_cross_gui_mail.sql, phải áp Production
+  // TRƯỚC khi merge.
+  "vam_cross_mail_claim",
+  "vam_cross_mail_finish",
+  "vam_cross_mail_recover",
+  "vam_cross_set_mail_template",
   // Form tùy chỉnh ↔ Sự kiện (VAM00008): ghi đăng ký / câu trả lời dưới khoá chỗ — migration
   // 20261030120000_form_su_kien.sql, phải dán Production TRƯỚC khi merge.
   "vam_custom_form_event_register",

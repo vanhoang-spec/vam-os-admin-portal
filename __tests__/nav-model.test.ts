@@ -386,6 +386,8 @@ const SUPER_ADMIN_BASE_ROUTES = ["/portfolio", ...BASE_ROUTE_ARR];
 
 const OPS_ADMIN_ROUTES = [
   "/operations/tasks",
+  // Cross Mentoring (VAM00061): canManageCrossMentoring, Core team trở lên.
+  "/operations/cross-mentoring",
   "/operations/monthly",
   "/operations/intelligence",
   // Module Mail. Sổ thư đã gửi (/operations/emails) vẫn là route mở được,

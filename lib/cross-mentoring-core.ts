@@ -44,7 +44,7 @@ export function crossGroupCode(codeNumber: number): string {
 export type CrossGroupAction = "edit_members" | "edit_field" | "edit_mentor" | "finalize" | "send_mail" | "delete" | "cancel";
 
 /**
- * `mailStarted`: đã có ít nhất một thư đi. Gửi được một phần thì nhóm vẫn "Đã chốt" nhưng mã đã tới tay người nhận,
+ * `mailStarted`: đã có ít nhất một thư đi hoặc có thể đã đi. Gửi được một phần thì nhóm vẫn "Đã chốt" nhưng mã đã tới tay người nhận,
  * nên không xóa được nữa mà chuyển sang hủy, và khóa Mentor / lĩnh vực như nhóm đã gửi. Vẫn gửi lại cho người lỗi.
  */
 export function crossGroupActions(status: CrossGroupStatus, mailStarted = false): CrossGroupAction[] {
@@ -54,7 +54,8 @@ export function crossGroupActions(status: CrossGroupStatus, mailStarted = false)
       ? ["edit_members", "send_mail", "cancel"]
       : ["edit_members", "edit_field", "edit_mentor", "send_mail", "delete"];
   }
-  if (status === "sent") return ["edit_members", "cancel"];
+  // Nhóm đã đủ thư vẫn gửi được: người mới thêm vào, báo lại cho Mentor, hoặc ai đó không tìm thấy thư.
+  if (status === "sent") return ["edit_members", "send_mail", "cancel"];
   return [];
 }
 

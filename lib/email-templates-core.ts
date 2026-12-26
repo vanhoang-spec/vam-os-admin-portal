@@ -410,7 +410,7 @@ function renderTemplateCore(input: {
   return { ok: true, subject, body };
 }
 
-function escapeHtmlValue(value: string): string {
+export function escapeHtmlValue(value: string): string {
   return value
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

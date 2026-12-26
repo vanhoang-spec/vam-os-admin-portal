@@ -109,6 +109,11 @@ export type SendEmailResult = {
    * instead of burning through the rest of its list one failure at a time.
    */
   providerStatus?: number | null;
+  /**
+   * Chỉ có khi ok = false: yêu cầu đã rời máy chủ mà không có câu trả lời dứt khoát (hết giờ chờ, mất kết nối, HTTP 5xx),
+   * nên thư CÓ THỂ đã đi. Nơi gọi nào tự mời gửi lại thì phải đọc cờ này.
+   */
+  uncertain?: true;
 };
 
 export type EmailRelation = {
@@ -286,7 +291,8 @@ async function deliver(
         ok: false,
         skipped: false,
         reason: "Không gửi được email. Vui lòng thử lại sau.",
-        providerStatus: sent.status ?? null
+        providerStatus: sent.status ?? null,
+        ...(sent.status === undefined || sent.status >= 500 ? { uncertain: true as const } : {})
       };
     }
 
@@ -316,7 +322,7 @@ async function deliver(
       provider: gate.provider
     });
     console.error("[email] transport threw", { kind, provider: gate.provider });
-    return { ok: false, skipped: false, reason: "Không gửi được email. Vui lòng thử lại sau." };
+    return { ok: false, skipped: false, reason: "Không gửi được email. Vui lòng thử lại sau.", uncertain: true };
   }
 }
 
@@ -1579,6 +1585,23 @@ export async function sendTemplatedEmail(input: {
     },
     input.relation ?? null,
     input.batchId ?? null
+  );
+}
+
+/**
+ * Một thư kết quả ghép nhóm Cross Mentoring. Thân thư do renderCrossMail dựng ở máy chủ (đã thoát HTML); `mailId` là
+ * dòng cross_group_mails đã xin chỗ, để lượt gửi bị ngắt còn tra lại được thư đã đi hay chưa.
+ */
+export async function sendCrossGroupMail(input: {
+  role: "mentee" | "mentor";
+  toEmail: string;
+  mail: { subject: string; text: string; html: string };
+  mailId: string;
+}): Promise<SendEmailResult> {
+  return deliver(
+    input.role === "mentor" ? "cross_group_mentor" : "cross_group_mentee",
+    { ...input.mail, to: input.toEmail },
+    { table: "cross_group_mails", id: input.mailId }
   );
 }
 

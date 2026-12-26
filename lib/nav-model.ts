@@ -5,6 +5,7 @@ import {
   canBrowseOperations,
   canComposeEmailTemplate,
   canInviteParticipants,
+  canManageCrossMentoring,
   canManageCustomForms,
   canManageReviewers,
   canManageSubmissionBonus,
@@ -334,6 +335,8 @@ export function buildNavGroups(adminUser: CurrentAdminUser | null): NavGroupDef[
             { href: "/operations", label: "Tổng quan vận hành" },
             { href: "/operations/tasks", label: "Nhiệm vụ & phân công" },
             ...issueSubGroup(role),
+            // Cross Mentoring (VAM00061): cùng predicate trang tự kiểm.
+            ...(canManageCrossMentoring(role) ? [{ href: "/operations/cross-mentoring", label: "Cross Mentoring" }] : []),
             { href: "/operations/monthly", label: "Báo cáo tháng" },
             { href: "/operations/intelligence", label: "Phân tích mùa" },
             // canComposeEmailTemplate phủ đủ ba vai trò của showAdminTier, nên

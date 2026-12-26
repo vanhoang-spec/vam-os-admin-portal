@@ -51,6 +51,7 @@ import { QUESTION_PROMPT, impressionQuestion, trackingNotice } from "@/lib/event
 import { round2DeadlineLabel, round2OpensLabel, round2WaveNote } from "@/lib/matching-round2-dispatch-core";
 import { round2GuidePdfUrl } from "@/lib/matching-round2-link-core";
 import { HANDBOOKS } from "@/lib/handbook";
+import { CROSS_MAIL_DEFAULTS, renderCrossMail, type CrossMailGroup, type CrossMailRole } from "@/lib/cross-mail-core";
 
 const ORIGIN = "https://os.alumni-mentoring.edu.vn";
 const SEASON = "UEH Mentoring Mùa 12";
@@ -98,6 +99,18 @@ function built(message: { subject: string; text: string; html: string }) {
 
 const TEMPLATE_NOTE =
   'Thân thư lấy từ mẫu thư đã duyệt trong tab "Mẫu thư", nên nội dung đúng là bản thảo đang nằm ở đó.';
+
+/** Nhóm bịa để dựng hai mẫu mail ghép nhóm Cross Mentoring bằng chính bộ dựng thư đang chạy. */
+const CROSS_GROUP: CrossMailGroup = {
+  id: "vi-du", code: "UEHCRM0001", field: "Nhân sự", status: "finalized", version: "", seasonLabel: "Mùa 12", recipients: [],
+  mentor: { id: "mentor", name: MENTOR, email: SAMPLE_EMAIL, phone: "", hasProfile: true, gender: "female", company: "Công ty ví dụ", jobTitle: "Trưởng phòng Nhân sự", years: "8", expertise: "Tuyển dụng" },
+  mentees: [
+    { id: "mentee", name: MENTEE, email: SAMPLE_EMAIL, phone: "", hasProfile: true, year: "Năm 3", industry: "Nhân sự", position: "Thực tập sinh tuyển dụng", topics: ["CV và phỏng vấn"], problem: "Chưa biết trình bày kinh nghiệm hoạt động đội nhóm trong CV.", goal: "Có một bản CV ứng tuyển được.", format: "Online" }
+  ]
+};
+const crossSample = (role: CrossMailRole) =>
+  renderCrossMail({ text: CROSS_MAIL_DEFAULTS[role], group: CROSS_GROUP, recipient: { role, name: role === "mentor" ? MENTOR : MENTEE }, profileUrl: () => `${ORIGIN}/ho-so/ma-vi-du` });
+const CROSS_SAMPLE_NOTE = "Mẫu mặc định. Admin sửa ở Vận hành → Cross Mentoring → Mẫu mail, và người gửi sửa riêng được cho từng lần gửi, nên thư thật có thể khác.";
 
 export const EMAIL_SAMPLES: readonly EmailSample[] = [
   {
@@ -610,6 +623,24 @@ export const EMAIL_SAMPLES: readonly EmailSample[] = [
         registerUrl: `${ORIGIN}/register/ma-vi-du`
       })
     )
+  },
+  {
+    kind: "cross_group_mentee",
+    group: "Cross-mentoring",
+    title: "Kết quả ghép nhóm Cross Mentoring, gửi mentee",
+    audience: "Từng mentee trong nhóm Cross Mentoring đã chốt",
+    trigger: 'Khi ban tổ chức bấm "Gửi mail" rồi "Xác nhận gửi" ở mục Cross Mentoring.',
+    note: CROSS_SAMPLE_NOTE,
+    body: built(crossSample("mentee"))
+  },
+  {
+    kind: "cross_group_mentor",
+    group: "Cross-mentoring",
+    title: "Thông tin nhóm Cross Mentoring, gửi Cross Mentor",
+    audience: "Cross Mentor của nhóm đã chốt",
+    trigger: 'Cùng lúc với mail gửi mentee của nhóm, hoặc khi báo lại sau khi đổi thành viên.',
+    note: CROSS_SAMPLE_NOTE,
+    body: built(crossSample("mentor"))
   },
   {
     kind: "recap_period_reminder",

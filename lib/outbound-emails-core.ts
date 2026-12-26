@@ -74,7 +74,9 @@ const KIND_LABELS: Record<string, string> = {
   matching_round2_reminder: "Nhắc mentor chọn mentee (Vòng 2)",
   bao_loi_hoi_lai: "Hỏi lại người gửi báo lỗi",
   mentee_mentor_intro: "Kết quả Matching — gửi mentee",
-  mentor_mentee_package: "Kết quả Matching — gửi mentor"
+  mentor_mentee_package: "Kết quả Matching — gửi mentor",
+  cross_group_mentee: "Cross Mentoring — gửi mentee",
+  cross_group_mentor: "Cross Mentoring — gửi mentor"
 };
 
 /** Nhãn tiếng Việt; loại lạ trả về nguyên mã để không giấu mất thông tin. */
