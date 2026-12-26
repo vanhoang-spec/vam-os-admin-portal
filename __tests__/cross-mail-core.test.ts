@@ -95,3 +95,10 @@ it("tick sẵn người chưa nhận / bị lỗi; đổi thành viên thì thê
   expect(defaultCrossMailPicks([g], false)).toEqual(["1:mentee:b"]);
   expect(defaultCrossMailPicks([g], true)).toEqual(["1:mentee:b", "1:mentor:r"]);
 });
+
+it("lần gửi trước không rõ kết quả: không tick sẵn, trừ Mentor cần báo lại sau khi đổi thành viên", () => {
+  const maybe = { lastError: "x", uncertain: true, guardId: "m1" };
+  const g = mailGroup("1", ["a", "b"], { recipients: [mailRecipient("mentee", "a", maybe), mailRecipient("mentee", "b"), mailRecipient("mentor", "r", maybe)] });
+  expect(defaultCrossMailPicks([g], false)).toEqual(["1:mentee:b"]);
+  expect(defaultCrossMailPicks([g], true)).toEqual(["1:mentee:b", "1:mentor:r"]);
+});

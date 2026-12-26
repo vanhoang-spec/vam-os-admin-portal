@@ -8,6 +8,7 @@ export const mailMentor = (over: Partial<CrossMailMentor> = {}): CrossMailMentor
   id: "r", name: "Mentor R", email: "r@example.test", phone: "0911111111", hasProfile: true, gender: "female", company: "Công ty X", jobTitle: "HRBP", years: "8", expertise: "Tuyển dụng", ...over
 });
 export const mailRecipient = (role: "mentee" | "mentor", id: string, over: Partial<CrossMailRecipient> = {}): CrossMailRecipient => ({
+  uncertain: false, guardId: over.lastSentId ?? null,
   role, registrationId: id, name: role === "mentor" ? "Mentor R" : `Mentee ${id}`, email: `${id}@example.test`, lastSentId: null, lastSentAt: null, lastError: "", sending: false, ...over
 });
 export const mailGroup = (id: string, menteeIds: string[], over: Partial<CrossMailGroup> = {}): CrossMailGroup => ({

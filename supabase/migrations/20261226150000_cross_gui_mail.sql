@@ -11,8 +11,10 @@
 --
 -- CHỐNG GỬI TRÙNG: máy chủ phải "xin chỗ" (claim) trước từng thư.
 --   - Đang có thư của người này chưa rõ kết quả → từ chối (unique index là lưới cuối).
---   - Người bấm nói mình đang thấy lá thư ĐÃ GỬI gần nhất nào (p_expected_sent); khác với sổ nghĩa là vừa có người
---     khác gửi xong → từ chối. Nhờ vậy gửi lại có chủ ý vẫn được, còn bấm hai lần thì lần sau dừng.
+--   - Thư không rõ kết quả (hết giờ chờ nhà cung cấp, lượt gửi bị ngắt) là 'failed' kèm uncertain = true: CÓ THỂ đã đi,
+--     nên màn hình không tick sẵn để gửi lại, và nhóm không xoá được nữa (mã nhóm có thể đã tới tay người nhận).
+--   - Người bấm nói mình đang thấy lá thư đã đi hoặc có thể đã đi gần nhất nào (p_expected_sent); khác với sổ nghĩa là
+--     vừa có lượt khác gửi → từ chối. Nhờ vậy gửi lại có chủ ý vẫn được, còn bấm hai lần thì lần sau dừng.
 --   - Nhóm vừa đổi thành viên / Mentor / lĩnh vực so với bản xem trước (p_version = updated_at) → từ chối.
 
 begin;
@@ -56,10 +58,12 @@ create table if not exists public.cross_group_mails (
   subject text not null,
   status text not null default 'sending' check (status in ('sending', 'sent', 'failed')),
   error text,
+  uncertain boolean not null default false,
   sent_by uuid references public.admin_users(id) on delete set null,
   created_at timestamptz not null default now(),
   finished_at timestamptz,
-  constraint cross_group_mails_finish_check check ((status = 'sending') = (finished_at is null))
+  constraint cross_group_mails_finish_check check ((status = 'sending') = (finished_at is null)),
+  constraint cross_group_mails_uncertain_check check (not uncertain or status = 'failed')
 );
 create unique index if not exists cross_group_mails_one_sending_key
   on public.cross_group_mails (group_id, role, registration_id) where status = 'sending';
@@ -230,10 +234,10 @@ begin
     raise exception 'CROSS_MAIL_SENDING: Mail của % đang được gửi ở một lượt khác.', v_name;
   end if;
   select id into v_last from public.cross_group_mails
-   where group_id = p_group and role = p_role and registration_id = p_registration and status = 'sent'
+   where group_id = p_group and role = p_role and registration_id = p_registration and (status = 'sent' or uncertain)
    order by finished_at desc, id desc limit 1;
   if v_last is distinct from p_expected_sent then
-    raise exception 'CROSS_MAIL_ALREADY: % vừa được gửi mail ở một lượt khác, nên không gửi thêm.', v_name;
+    raise exception 'CROSS_MAIL_ALREADY: % vừa được gửi mail ở một lượt khác, nên không gửi thêm. Mở lại bản xem trước để xem kết quả.', v_name;
   end if;
   insert into public.cross_group_mails (group_id, season_id, role, registration_id, to_name, to_email, subject, sent_by)
     values (p_group, v_group.season_id, p_role, p_registration, v_name, v_email, p_subject, p_actor)
@@ -242,9 +246,9 @@ begin
 end
 $$;
 
--- Chốt kết quả một thư. Gọi lại lần hai không đổi gì. Không đụng updated_at: đó là phiên bản nội dung nhóm mà các thư
+-- Chốt kết quả một thư. p_uncertain: gửi lỗi nhưng thư có thể đã đi. Gọi lại lần hai không đổi gì. Không đụng updated_at: đó là phiên bản nội dung nhóm mà các thư
 -- còn lại của cùng lượt đang so.
-create or replace function public.vam_cross_mail_finish(p_mail uuid, p_sent boolean, p_error text default null)
+create or replace function public.vam_cross_mail_finish(p_mail uuid, p_sent boolean, p_error text default null, p_uncertain boolean default false)
 returns text
 language plpgsql
 volatile
@@ -258,13 +262,14 @@ begin
   update public.cross_group_mails
      set status = case when p_sent then 'sent' else 'failed' end,
          error = case when p_sent then null else left(coalesce(nullif(btrim(p_error), ''), 'Gửi thất bại'), 500) end,
+         uncertain = not p_sent and coalesce(p_uncertain, false),
          finished_at = clock_timestamp()
    where id = p_mail and status = 'sending'
    returning * into v_mail;
   if not found then
     return null;
   end if;
-  if p_sent then
+  if p_sent or v_mail.uncertain then
     update public.cross_groups set first_mail_at = coalesce(first_mail_at, now()) where id = v_mail.group_id;
   end if;
   perform public.vam_cross_log(
@@ -281,7 +286,7 @@ end
 $$;
 
 -- Lượt gửi chết giữa chừng (máy chủ khởi động lại) để lại dòng 'sending'. Quá 10 phút thì tra sổ thư chung: thư đã đi
--- thì ghi nhận, không thì tính là lỗi để gửi lại được.
+-- thì ghi nhận, không thì là lỗi KHÔNG RÕ KẾT QUẢ: sổ thư ghi sau khi gửi nên thiếu dòng không có nghĩa là thư chưa đi.
 create or replace function public.vam_cross_mail_recover(p_groups uuid[])
 returns integer
 language plpgsql
@@ -301,7 +306,8 @@ begin
       v_id,
       exists (select 1 from public.outbound_emails o
                where o.related_table = 'cross_group_mails' and o.related_id = v_id and o.status = 'sent'),
-      'Lượt gửi bị ngắt giữa chừng, không rõ thư đã đi chưa');
+      'Lượt gửi bị ngắt giữa chừng, không rõ thư đã đi chưa',
+      true);
     v_count := v_count + 1;
   end loop;
   return v_count;

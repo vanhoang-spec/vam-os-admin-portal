@@ -199,6 +199,18 @@ describe("sending through Brevo", () => {
     expect(logged.payloads[0].status).toBe("failed");
     expect(String(logged.payloads[0].error)).toContain("connection reset");
   });
+
+  it.each([
+    ["timeout", () => Promise.reject(Object.assign(new Error("aborted"), { name: "AbortError" })), true],
+    ["gateway error", async () => providerRejected(502, {}), true],
+    ["refusal", async () => providerRejected(400, { code: "invalid_parameter" }), undefined]
+  ])("marks a failure as uncertain only when the message may have left: %s", async (_name, answer, uncertain) => {
+    enableSending();
+    fetchMock.mockImplementation(answer);
+    const result = await sendTemplatedEmail(MESSAGE);
+    expect(result.ok).toBe(false);
+    expect(result.uncertain).toBe(uncertain);
+  });
 });
 
 // ── Resend, still reachable by configuration ─────────────────────────────────

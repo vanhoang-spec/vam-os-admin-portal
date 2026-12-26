@@ -128,6 +128,16 @@ describe("gửi", () => {
   });
 
   it.each([
+    ["nhà cung cấp không trả lời", async () => ({ ok: false, skipped: false, providerStatus: null, uncertain: true })],
+    ["bộ gửi ném lỗi", async () => Promise.reject(new Error("đứt"))]
+  ])("%s: ghi là không rõ kết quả, người khác vẫn đi", async (_name, answer) => {
+    h.send.mockImplementationOnce(answer);
+    const result = await sendCrossGroupMails(input());
+    expect(result).toMatchObject({ ok: false, sent: 2, stop: false, failed: [{ name: "an", uncertain: true }] });
+    expect(calls("vam_cross_mail_finish").map((a) => [a.p_sent, a.p_uncertain])).toEqual([[false, true], [true, false], [true, false]]);
+  });
+
+  it.each([
     ["chạm trần nhà cung cấp", { ok: false, skipped: false, providerStatus: 429 }],
     ["môi trường tắt gửi thư", { ok: true, skipped: true }]
   ])("%s: dừng ngay, không tính là đã gửi", async (_name, outcome) => {
@@ -174,6 +184,18 @@ describe("bản xem trước và mẫu", () => {
     ]);
     expect(draft.data).toMatchObject({ versions: { mentee: 0, mentor: 3 }, texts: { mentee: CROSS_MAIL_DEFAULTS.mentee, mentor: { subject: "Riêng" } }, room: 2920 });
     expect((await loadCrossMailDraft(S12, [G, OLD])).ok).toBe(false);
+  });
+
+  it("lần gửi không rõ kết quả: còn nghi vấn cho tới khi có thư chắc chắn đã đi", async () => {
+    const mail = (key: string, registration: string, status: string, at: string, uncertain = false) => ({ id: key, group_id: G, role: "mentee", registration_id: registration, status, uncertain, error: status === "failed" ? "x" : null, finished_at: at });
+    h.tables.cross_group_mails = [mail("1", A, "failed", "2026-12-01", true), mail("2", A, "failed", "2026-12-02"), mail("3", B, "failed", "2026-12-01", true), mail("4", B, "sent", "2026-12-02")];
+    const draft = await loadCrossMailDraft(S12, [G]);
+    if (!draft.ok) throw new Error(draft.message);
+    expect(draft.data.groups[0].recipients).toMatchObject([
+      { registrationId: A, lastSentId: null, uncertain: true, guardId: "1" },
+      { registrationId: B, lastSentId: "4", uncertain: false, guardId: "4" },
+      { registrationId: R, uncertain: false, guardId: null }
+    ]);
   });
 
   it("Core Team không sửa được mẫu; Admin thì được, mẫu hỏng bị chặn trước khi ghi", async () => {

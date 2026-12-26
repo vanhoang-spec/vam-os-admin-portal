@@ -81,6 +81,21 @@ describe("một nhóm", () => {
     expect(actions.sendCrossGroupMailsAction.mock.calls[0][0]).toMatchObject({ texts: { mentee: { body: "Bản sửa cho {{ho_ten}}" }, mentor: texts.mentor }, recipients: [{ registrationId: "b" }] });
   });
 
+  it("lần trước không rõ kết quả: không tick sẵn, có cảnh báo; tự tick thì xác nhận nhắc lại", async () => {
+    draft(mailGroup("1", ["a", "b"], { recipients: [mailRecipient("mentee", "a", { uncertain: true, guardId: "m1", lastError: "Không rõ" }), mailRecipient("mentee", "b"), mailRecipient("mentor", "r", { lastSentId: "m2" })] }));
+    show({ groups: [group("1", { status: "finalized", mailStarted: true })] });
+    click("Gửi lại mail");
+    await screen.findByText(/Lần gửi trước không rõ kết quả, mail có thể đã tới/);
+    const box = screen.getByLabelText("Gửi cho Mentee Mentee a") as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    click("Gửi 2 mail");
+    expect(screen.getByText(/Có 1 người mà lần gửi trước không rõ kết quả/)).toBeTruthy();
+    click("Xác nhận gửi");
+    await waitFor(() => expect(actions.sendCrossGroupMailsAction).toHaveBeenCalled());
+    expect(actions.sendCrossGroupMailsAction.mock.calls[0][0].recipients).toEqual([{ role: "mentee", registrationId: "a", expectedSent: "m1" }, { role: "mentee", registrationId: "b", expectedSent: null }]);
+  });
+
   it("còn chỗ [BTC điền]: không tới được bước xác nhận", async () => {
     actions.loadCrossMailDraftAction.mockResolvedValue({ ok: true, data: { texts: { ...texts, mentor: { subject: "x", body: "hotline: [BTC điền tên và số hotline]" } }, versions: { mentee: 0, mentor: 0 }, groups: [mailGroup("1", ["a"])], room: 100 } });
     show({ groups: finalized.slice(0, 1) });

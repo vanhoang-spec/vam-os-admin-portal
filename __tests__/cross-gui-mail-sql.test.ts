@@ -127,6 +127,22 @@ describe("chống gửi trùng", () => {
     await expect(claim("mentee", mentees[0], first.id)).rejects.toThrow(/CROSS_MAIL_ALREADY/);
   });
 
+  it("không rõ kết quả: người còn thấy bản cũ bị chặn, gửi lại có chủ ý thì được; nhóm không xóa được nữa", async () => {
+    const first = await claim("mentee", mentees[0]);
+    await call("vam_cross_mail_finish($1,false,'hết giờ chờ',true)", [first.id]);
+    expect(await rows("select status, uncertain from cross_group_mails")).toEqual([{ status: "failed", uncertain: true }]);
+    expect(await state()).toMatchObject({ status: "finalized" });
+    await expect(call("vam_cross_delete_group($1,$2)", [CORE, group])).rejects.toThrow(/CROSS_BAD_STATUS/);
+    await expect(claim("mentee", mentees[0])).rejects.toThrow(/CROSS_MAIL_ALREADY/);
+    // Lần gửi lại hỏng hẳn không xoá nghi vấn của lần đầu.
+    await send("mentee", mentees[0], false, first.id);
+    await expect(claim("mentee", mentees[0])).rejects.toThrow(/CROSS_MAIL_ALREADY/);
+    await send("mentee", mentees[0], true, first.id);
+    await send("mentee", mentees[1]);
+    await send("mentor", mentor);
+    expect((await state()).status).toBe("sent");
+  });
+
   it("chốt kết quả hai lần không đổi gì", async () => {
     const mail = await claim("mentor", mentor);
     await finish(mail.id);
@@ -163,13 +179,13 @@ describe("thư đang trên đường đi", () => {
     expect(await rows("select 1 from cross_group_mails where group_id = $1", [group])).toHaveLength(2);
   });
 
-  it("lượt gửi chết: quá 10 phút thì tra sổ thư, đã đi thì ghi nhận, không thì lỗi; mới thì để yên", async () => {
+  it("lượt gửi chết: quá 10 phút thì tra sổ thư, đã đi thì ghi nhận, không thì lỗi không rõ kết quả; mới thì để yên", async () => {
     const [a, b, c] = [await claim("mentee", mentees[0]), await claim("mentee", mentees[1]), await claim("mentor", mentor)];
     await db.query("update cross_group_mails set created_at = now() - interval '11 minutes' where id in ($1, $2)", [a.id, b.id]);
     await db.query("insert into outbound_emails(kind, related_table, related_id, status) values ('cross_group_mentee', 'cross_group_mails', $1, 'sent'), ('cross_group_mentee', 'cross_group_mails', $2, 'failed')", [a.id, b.id]);
     expect(await call("vam_cross_mail_recover($1)", [[group]])).toBe(2);
-    const status = Object.fromEntries((await rows("select id, status from cross_group_mails")).map((r) => [r.id, r.status]));
-    expect(status).toEqual({ [a.id]: "sent", [b.id]: "failed", [c.id]: "sending" });
+    const status = Object.fromEntries((await rows("select id, status, uncertain from cross_group_mails")).map((r) => [r.id, [r.status, r.uncertain]]));
+    expect(status).toEqual({ [a.id]: ["sent", false], [b.id]: ["failed", true], [c.id]: ["sending", false] });
     expect((await state()).first_mail_at).not.toBeNull();
   });
 });

@@ -36,6 +36,8 @@ type ServiceClient = CrossOperator["client"];
 /** Số nhóm tối đa một lần mở bản xem trước: quá nữa thì không ai đọc hết trước khi bấm gửi. */
 const MAX_GROUPS = 50;
 
+const UNCERTAIN_REASON = "Hệ thống gửi thư không trả lời rõ ràng, không rõ thư đã đi chưa.";
+
 const text = (value: unknown) => String(value ?? "").trim();
 
 function must<T>(result: { data: T; error: unknown }): T {
@@ -73,7 +75,7 @@ async function loadGroups(client: ServiceClient, seasonId: string, groupIds: str
   const [season, members, mails, mentors] = await Promise.all([
     client.from("seasons").select("code").eq("id", seasonId).maybeSingle(),
     readAllPagesIn<Row>(client, "cross_group_members", "group_id", ids, "id,group_id,registration_id,added_at,ended_at"),
-    readAllPagesIn<Row>(client, "cross_group_mails", "group_id", ids, "id,group_id,role,registration_id,status,error,created_at,finished_at"),
+    readAllPagesIn<Row>(client, "cross_group_mails", "group_id", ids, "id,group_id,role,registration_id,status,error,uncertain,created_at,finished_at"),
     readAllPagesIn<Row>(client, "cross_mentor_registrations", "id", groups.map((g) => String(g.mentor_registration_id)), "id,person_id,full_name,email,phone,gender,company,job_title,years_experience,expertise")
   ]);
   const code = text((must(season) as Row | null)?.code);
@@ -93,6 +95,8 @@ async function loadGroups(client: ServiceClient, seasonId: string, groupIds: str
     const own = mailRows.filter((m) => m.group_id === groupId && m.role === role && m.registration_id === row.id).sort((a, b) => String(b.finished_at ?? "").localeCompare(String(a.finished_at ?? "")) || String(b.id).localeCompare(String(a.id)));
     const sent = own.find((m) => m.status === "sent");
     const latest = own.find((m) => m.status !== "sending");
+    // `own` xếp mới trước: lá đầu tiên đã đi hoặc có thể đã đi, cùng cách chọn với vam_cross_mail_claim.
+    const guard = own.find((m) => m.status === "sent" || m.uncertain);
     return {
       role,
       registrationId: String(row.id),
@@ -101,6 +105,8 @@ async function loadGroups(client: ServiceClient, seasonId: string, groupIds: str
       lastSentId: sent ? String(sent.id) : null,
       lastSentAt: sent ? String(sent.finished_at) : null,
       lastError: latest?.status === "failed" ? text(latest.error) || "Gửi thất bại" : "",
+      uncertain: Boolean(guard?.uncertain),
+      guardId: guard ? String(guard.id) : null,
       sending: own.some((m) => m.status === "sending")
     };
   };
@@ -237,11 +243,14 @@ export async function sendCrossGroupMails(input: CrossMailSendInput): Promise<Cr
     });
     const claimed = claim.data as { id: string; email: string } | null;
     if (claim.error || !claimed) {
-      failed.push({ role: r.role, name: r.name, reason: crossFailure("claim failed", claim.error ?? {}).message });
+      failed.push({ role: r.role, name: r.name, reason: crossFailure("claim failed", claim.error ?? {}).message, uncertain: false });
       continue;
     }
 
     let reason: string | null = null;
+    // Thư có thể đã đi dù không có kết quả: không được mời gửi lại như một lỗi thường.
+    let uncertain = false;
+    let handedOver = false;
     try {
       if (tokens.size) {
         // Ghi mã TRƯỚC khi gửi: người nhận bấm ngay vẫn mở được. Link của thư trước vẫn dùng được, cổng xét theo nhóm.
@@ -252,6 +261,7 @@ export async function sendCrossGroupMails(input: CrossMailSendInput): Promise<Cr
         );
         if (error) throw error;
       }
+      handedOver = true;
       const outcome = await sendCrossGroupMail({ role: r.role, toEmail: claimed.email, mail, mailId: claimed.id });
       if (outcome.skipped) {
         reason = "Môi trường này đang tắt gửi thư.";
@@ -261,17 +271,21 @@ export async function sendCrossGroupMails(input: CrossMailSendInput): Promise<Cr
         if (outcome.providerStatus === 429) {
           reason = "Nhà cung cấp báo chạm trần gửi thư, thử lại sau vài giờ.";
           stop = true;
+        } else if (outcome.uncertain) {
+          uncertain = true;
+          reason = UNCERTAIN_REASON;
         }
       }
     } catch (error) {
       console.error("[cross-mail] send crashed", (error as { message?: string })?.message ?? error);
-      reason = "Không tạo được link hồ sơ hoặc gửi lỗi.";
+      uncertain = handedOver;
+      reason = handedOver ? UNCERTAIN_REASON : "Không tạo được link hồ sơ.";
     }
-    const { error: finishError } = await client.rpc("vam_cross_mail_finish", { p_mail: claimed.id, p_sent: reason === null, p_error: reason });
+    const { error: finishError } = await client.rpc("vam_cross_mail_finish", { p_mail: claimed.id, p_sent: reason === null, p_error: reason, p_uncertain: uncertain });
     // Thư đã có kết quả nhưng chưa ghi được: dòng còn "đang gửi" nên không ai gửi trùng, vam_cross_mail_recover chốt sau.
     if (finishError) console.error("[cross-mail] finish failed", finishError.message);
     if (reason === null) sent += 1;
-    else failed.push({ role: r.role, name: r.name, reason });
+    else failed.push({ role: r.role, name: r.name, reason, uncertain });
     if (stop) break;
   }
 

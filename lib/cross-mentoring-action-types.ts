@@ -45,7 +45,7 @@ export type CrossMailSendResult = {
   ok: boolean;
   message: string;
   sent: number;
-  failed: Array<{ role: CrossMailRole; name: string; reason: string }>;
+  failed: Array<{ role: CrossMailRole; name: string; reason: string; uncertain: boolean }>;
   /** Lỗi chung (hạn mức, tắt gửi thư, mẫu chưa xong): gửi tiếp nhóm khác cũng hỏng. */
   stop: boolean;
 };

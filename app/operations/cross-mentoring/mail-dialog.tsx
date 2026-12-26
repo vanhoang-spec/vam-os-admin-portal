@@ -106,6 +106,7 @@ export function MailDialog({ seasonId, groupIds, renotifyMentor, onSent, onClose
   const preview = shown && texts ? renderCrossMail({ text: texts[shown.recipient.role], group: shown.group, recipient: shown.recipient }) : null;
   const sending = progress !== "";
   const resending = all.filter((r) => chosen.includes(r.key) && r.recipient.lastSentId).length;
+  const doubtful = all.filter((r) => chosen.includes(r.key) && r.recipient.uncertain).length;
 
   const problem = (): string | null => {
     if (!texts || !chosen.length) return "Chưa chọn người nhận nào.";
@@ -140,7 +141,7 @@ export function MailDialog({ seasonId, groupIds, renotifyMentor, onSent, onClose
           texts,
           recipients: group.recipients
             .filter((r) => chosen.includes(crossMailKey(group.id, r)))
-            .map((r) => ({ role: r.role, registrationId: r.registrationId, expectedSent: r.lastSentId }))
+            .map((r) => ({ role: r.role, registrationId: r.registrationId, expectedSent: r.guardId }))
         });
       } catch {
         result = { ok: false, message: `${group.code}: mất kết nối giữa chừng, không rõ mail đã đi chưa. Mở lại “Gửi mail” của nhóm để xem ai đã nhận.`, sent: 0, failed: [], stop: true };
@@ -171,12 +172,13 @@ export function MailDialog({ seasonId, groupIds, renotifyMentor, onSent, onClose
             <li key={r.message}>
               <Notice tone={r.ok ? "ok" : "error"}>
                 {r.message}
-                {r.failed.map((f) => <span key={`${f.role}${f.name}`} className="block">Lỗi: {CROSS_MAIL_ROLE_LABELS[f.role]} {f.name}. {f.reason}</span>)}
+                {r.failed.map((f) => <span key={`${f.role}${f.name}`} className="block">{f.uncertain ? "Không rõ kết quả" : "Lỗi"}: {CROSS_MAIL_ROLE_LABELS[f.role]} {f.name}. {f.reason}</span>)}
               </Notice>
             </li>
           ))}
         </ul>
         {results.some((r) => !r.ok) ? <p className="mt-3 text-sm text-slate-600">Bấm “Gửi mail” hoặc “Gửi lại mail” của nhóm để gửi riêng cho người chưa nhận được.</p> : null}
+        {results.some((r) => r.failed.some((f) => f.uncertain)) ? <p className="mt-3 text-sm text-amber-800">Người “Không rõ kết quả” có thể đã nhận mail. Hỏi lại họ trước khi gửi thêm.</p> : null}
       </Modal>
     );
   }
@@ -194,6 +196,7 @@ export function MailDialog({ seasonId, groupIds, renotifyMentor, onSent, onClose
               <div role="alertdialog" aria-label="Xác nhận gửi mail" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
                 <p className="font-medium">Gửi {chosen.length} mail thật tới Mentor và Mentee? Mail đã gửi không thu hồi được.</p>
                 {resending ? <p className="mt-1">Trong đó {resending} người đã nhận mail trước đây và sẽ nhận thêm một mail nữa.</p> : null}
+                {doubtful ? <p className="mt-1">Có {doubtful} người mà lần gửi trước không rõ kết quả, có thể sẽ nhận hai mail giống nhau. Chỉ gửi khi đã hỏi và họ chưa nhận được.</p> : null}
                 <div className="mt-2 flex gap-2">
                   <button type="button" onClick={send} className={primaryButton}>Xác nhận gửi</button>
                   <button type="button" onClick={() => setConfirming(false)} className={outlineButton}>Xem lại</button>
@@ -237,6 +240,7 @@ export function MailDialog({ seasonId, groupIds, renotifyMentor, onSent, onClose
                           <span className="block break-words text-slate-600">{r.email}</span>
                           {r.sending ? <span className="block text-amber-800">Đang gửi ở một lượt khác</span> : null}
                           {r.lastSentAt ? <span className="block text-slate-500">Đã gửi {formatDateTime(r.lastSentAt)}</span> : null}
+                          {r.uncertain ? <span className="block text-amber-800">Lần gửi trước không rõ kết quả, mail có thể đã tới. Hỏi người nhận trước khi tick gửi lại.</span> : null}
                           {r.lastError ? <span className="block text-red-700">Lần trước lỗi: {r.lastError}</span> : null}
                         </div>
                         <button type="button" aria-label={`Xem mail của ${r.name}`} onClick={() => setPreviewKey(key)} className={smallButton}>Xem</button>

@@ -163,11 +163,15 @@ export type CrossMailRecipient = {
   registrationId: string;
   name: string;
   email: string;
-  /** Lá thư đã gửi gần nhất cho người này; database so với nó để chặn gửi trùng. */
+  /** Lá thư chắc chắn đã gửi gần nhất cho người này. */
   lastSentId: string | null;
   lastSentAt: string | null;
   /** Lần gửi gần nhất bị lỗi. Rỗng khi chưa gửi hoặc lần gần nhất đã đi. */
   lastError: string;
+  /** Sau lá thư chắc chắn đã gửi gần nhất còn có lần gửi không rõ kết quả: thư đó có thể đã tới người nhận. */
+  uncertain: boolean;
+  /** Lá thư đã đi HOẶC có thể đã đi gần nhất; database so với nó để chặn gửi trùng. */
+  guardId: string | null;
   sending: boolean;
 };
 export type CrossMailGroup = {
@@ -281,7 +285,10 @@ export function renderCrossMail(input: {
 
 export const crossMailKey = (groupId: string, r: Pick<CrossMailRecipient, "role" | "registrationId">) => `${groupId}:${r.role}:${r.registrationId}`;
 
-/** Tick sẵn: người chưa có thư nào đi (kể cả người lỗi). `renotifyMentor`: vừa đổi thành viên nên báo lại cho Mentor. */
+/**
+ * Tick sẵn: người chưa có thư nào đi, kể cả người lỗi; trừ người có thư không rõ kết quả, vì thư đó có thể đã tới.
+ * `renotifyMentor`: vừa đổi thành viên nên báo lại cho Mentor, nội dung mới nên không phải gửi trùng.
+ */
 export function defaultCrossMailPicks(groups: readonly CrossMailGroup[], renotifyMentor: boolean): string[] {
-  return groups.flatMap((g) => g.recipients.filter((r) => !r.sending && (!r.lastSentId || (renotifyMentor && r.role === "mentor"))).map((r) => crossMailKey(g.id, r)));
+  return groups.flatMap((g) => g.recipients.filter((r) => !r.sending && ((!r.lastSentId && !r.uncertain) || (renotifyMentor && r.role === "mentor"))).map((r) => crossMailKey(g.id, r)));
 }

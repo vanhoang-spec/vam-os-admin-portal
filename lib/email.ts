@@ -109,6 +109,11 @@ export type SendEmailResult = {
    * instead of burning through the rest of its list one failure at a time.
    */
   providerStatus?: number | null;
+  /**
+   * Chỉ có khi ok = false: yêu cầu đã rời máy chủ mà không có câu trả lời dứt khoát (hết giờ chờ, mất kết nối, HTTP 5xx),
+   * nên thư CÓ THỂ đã đi. Nơi gọi nào tự mời gửi lại thì phải đọc cờ này.
+   */
+  uncertain?: true;
 };
 
 export type EmailRelation = {
@@ -286,7 +291,8 @@ async function deliver(
         ok: false,
         skipped: false,
         reason: "Không gửi được email. Vui lòng thử lại sau.",
-        providerStatus: sent.status ?? null
+        providerStatus: sent.status ?? null,
+        ...(sent.status === undefined || sent.status >= 500 ? { uncertain: true as const } : {})
       };
     }
 
@@ -316,7 +322,7 @@ async function deliver(
       provider: gate.provider
     });
     console.error("[email] transport threw", { kind, provider: gate.provider });
-    return { ok: false, skipped: false, reason: "Không gửi được email. Vui lòng thử lại sau." };
+    return { ok: false, skipped: false, reason: "Không gửi được email. Vui lòng thử lại sau.", uncertain: true };
   }
 }
 
