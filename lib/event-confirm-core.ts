@@ -5,29 +5,33 @@
  *   - "registration" (Đăng ký, mặc định — mọi liên kết cũ): ghi đăng ký như trước.
  *   - "confirm": đối chiếu đăng ký sẵn có theo email (đúng cơ chế nhận diện của form gắn sự kiện),
  *     đặt Đã Confirm một lần và gửi thư kèm QR.
+ *   - "registration_qr" (Đăng ký nhận QR, VAM00065): một lần gửi làm cả hai bước trên rồi gửi thư kèm QR,
+ *     kể cả khi sự kiện còn một form Confirm đang mở.
  *
  * Form Đăng ký chỉ KHÔNG gửi thư/QR khi sự kiện có thêm một form Confirm chưa đóng — khi đó QR đi
  * ở bước Confirm. Sự kiện không có form Confirm thì giữ nguyên hành vi cũ.
  */
 
-export type EventFormLinkType = "registration" | "confirm";
+export type EventFormLinkType = "registration" | "confirm" | "registration_qr";
 export type CapacityBasis = "registration" | "confirm";
 
 export const EVENT_FORM_LINK_TYPES: ReadonlyArray<{ value: EventFormLinkType; label: string }> = [
   { value: "registration", label: "Đăng ký" },
-  { value: "confirm", label: "Confirm" }
+  { value: "confirm", label: "Confirm" },
+  { value: "registration_qr", label: "Đăng ký nhận QR" }
 ];
 
 export function eventFormLinkTypeOf(value: unknown): EventFormLinkType {
-  return value === "confirm" ? "confirm" : "registration";
+  return value === "confirm" || value === "registration_qr" ? value : "registration";
 }
 
 export function capacityBasisOf(event: { capacity_basis?: unknown } | null | undefined): CapacityBasis {
   return event?.capacity_basis === "confirm" ? "confirm" : "registration";
 }
 
-/** Form Đăng ký có gửi thư xác nhận/QR không. */
+/** Một lần đăng ký mới qua form có gửi thư xác nhận/QR ngay không. */
 export function registrationSendsTicket(linkType: EventFormLinkType, eventHasOpenConfirmForm: boolean): boolean {
+  if (linkType === "registration_qr") return true;
   if (linkType !== "registration") return false;
   return !eventHasOpenConfirmForm;
 }

@@ -161,7 +161,8 @@ export async function submitEventLinkedForm(input: {
   if (linkBlocker((event as Row | null) ?? null)) return fail(EVENT_FORM_MESSAGES.eventClosed);
 
   // VAM00046: form Confirm không ghi đăng ký mới — chỉ đối chiếu đăng ký sẵn có.
-  if (eventFormLinkTypeOf(form.event_link_type) === "confirm") {
+  const linkType = eventFormLinkTypeOf(form.event_link_type);
+  if (linkType === "confirm") {
     return submitEventConfirmForm({ client, formId, eventId, event: event as Row, answers, email, fullName, thanks, nowIso });
   }
 
@@ -228,7 +229,7 @@ export async function submitEventLinkedForm(input: {
       schedule_notified_for: ev.starts_at ?? null
     };
     const limit = form.registration_limit === null || form.registration_limit === undefined ? null : Number(form.registration_limit);
-    const { data, error } = await client.rpc("vam_custom_form_event_register", {
+    const { data, error } = await client.rpc(linkType === "registration_qr" ? "vam_custom_form_event_register_qr" : "vam_custom_form_event_register", {
       p_event_id: eventId,
       p_form_id: formId,
       p_form_limit: limit,
@@ -249,9 +250,10 @@ export async function submitEventLinkedForm(input: {
     return (data ?? { status: "error" }) as RegisterResult;
   };
 
-  const confirm = async (registrationId: string, registrationStatus: string | undefined) => {
+  const sendTicket = async (registrationId: string, registrationStatus: string | undefined) => {
     // VAM00046: sự kiện có form Confirm chưa đóng thì vé QR đi ở bước Confirm, không đi lúc đăng ký.
-    if (!registrationSendsTicket("registration", await eventHasOpenConfirmForm(client, eventId))) return;
+    // VAM00065: form Đăng ký nhận QR đã Confirm trong cùng lần gửi nên không phụ thuộc form Confirm.
+    if (!registrationSendsTicket(linkType, linkType === "registration" && (await eventHasOpenConfirmForm(client, eventId)))) return;
     // Nạp chậm: lib/events kéo theo cả phần quyền của trang Sự kiện; chỉ cần khi có vé mới để gửi.
     const { issueTicketAndConfirm } = await import("@/lib/events");
     await issueTicketAndConfirm({
@@ -261,6 +263,25 @@ export async function submitEventLinkedForm(input: {
       fullName,
       pendingApproval: (registrationStatus ?? "registered") !== "registered"
     });
+  };
+
+  /**
+   * VAM00065: người ĐÃ có đăng ký (từ form khác, hoặc trước đó còn chờ duyệt) gửi form Đăng ký nhận QR.
+   * Chỉ gọi sau khi đã so họ tên. Trả true khi vừa Confirm lần đầu — chỉ lần đó gửi QR; đã Confirm rồi hoặc
+   * còn chờ duyệt thì lần gửi chỉ là cập nhật. Đủ sức chứa tính theo Confirm thì trả câu báo đã đủ.
+   */
+  const confirmExisting = async (registrationId: string): Promise<boolean | CustomFormSubmitResult> => {
+    if (linkType !== "registration_qr") return false;
+    const { data, error } = await client.rpc("vam_custom_form_event_confirm", { p_event_id: eventId, p_form_id: formId, p_email: email });
+    if (error) throw error;
+    const status = String((data as { status?: string } | null)?.status ?? "");
+    if (status === "confirmed") {
+      // Hàm Confirm tìm theo email; lệch với đăng ký đang cập nhật thì dừng, không gửi vé của người khác.
+      if (String((data as { id?: string }).id) !== registrationId) throw new Error("confirm returned another registration");
+      return true;
+    }
+    if (status === "already_confirmed" || status === "not_eligible") return false;
+    return fail(confirmFailureMessage(status) ?? EVENT_FORM_MESSAGES.eventClosed);
   };
 
   const fullOrClosed = (status: string): CustomFormSubmitResult | null => {
@@ -298,17 +319,27 @@ export async function submitEventLinkedForm(input: {
       if (reg && String((reg as Row).registration_status) !== "cancelled") active = reg as Row;
     }
     if (active) {
+      const newlyConfirmed = await confirmExisting(String(active.id));
+      if (typeof newlyConfirmed === "object") return newlyConfirmed;
       await refreshRegistration(String(active.id), false);
       const { error } = await client.from("custom_form_responses").update({ answers, updated_at: nowIso }).eq("id", String(priorRow.id));
       if (error) throw error;
+      if (newlyConfirmed) {
+        await sendTicket(String(active.id), "registered");
+        return ok(thanks);
+      }
       return ok(EVENT_FORM_MESSAGES.updated);
     }
     // Đăng ký cũ đã huỷ (hoặc không còn): xin lại chỗ.
     const result = await register();
     const stop = fullOrClosed(result.status);
     if (stop) return stop;
+    let newlyConfirmed = false;
     if (result.status === "existing") {
       if (!sameName(result.full_name, fullName)) return flag(String(result.full_name ?? ""), { existingResponseId: String(priorRow.id), registrationId: result.id ?? null });
+      const outcome = await confirmExisting(String(result.id));
+      if (typeof outcome === "object") return outcome;
+      newlyConfirmed = outcome;
       await refreshRegistration(String(result.id), true);
     }
     const { error } = await client
@@ -316,8 +347,8 @@ export async function submitEventLinkedForm(input: {
       .update({ answers, event_registration_id: result.id ?? null, updated_at: nowIso })
       .eq("id", String(priorRow.id));
     if (error) throw error;
-    if (result.status === "inserted") {
-      await confirm(String(result.id), result.registration_status);
+    if (result.status === "inserted" || newlyConfirmed) {
+      await sendTicket(String(result.id), newlyConfirmed ? "registered" : result.registration_status);
       return ok(thanks);
     }
     return ok(EVENT_FORM_MESSAGES.updated);
@@ -330,7 +361,13 @@ export async function submitEventLinkedForm(input: {
   if (result.status === "existing" && !sameName(result.full_name, fullName)) {
     return flag(String(result.full_name ?? ""), { registrationId: result.id ?? null });
   }
-  if (result.status === "existing") await refreshRegistration(String(result.id), true);
+  let newlyConfirmed = false;
+  if (result.status === "existing") {
+    const outcome = await confirmExisting(String(result.id));
+    if (typeof outcome === "object") return outcome;
+    newlyConfirmed = outcome;
+    await refreshRegistration(String(result.id), true);
+  }
   const { error: insertError } = await client.from("custom_form_responses").insert({
     form_id: formId,
     answers,
@@ -340,8 +377,8 @@ export async function submitEventLinkedForm(input: {
   });
   // Hai lần bấm gần nhau: lần kia đã ghi câu trả lời; đăng ký đã có — không báo lỗi cho người điền.
   if (insertError && (insertError as { code?: string }).code !== "23505") throw insertError;
-  if (result.status === "inserted") {
-    await confirm(String(result.id), result.registration_status);
+  if (result.status === "inserted" || newlyConfirmed) {
+    await sendTicket(String(result.id), newlyConfirmed ? "registered" : result.registration_status);
     return ok(thanks);
   }
   return ok(EVENT_FORM_MESSAGES.updated);
