@@ -72,7 +72,7 @@ describe("1. định nghĩa trường từ trình tạo form", () => {
     ["chưa có câu hỏi", [{ id: "f_aaaaaaaa", type: "short_text", label: "   " }], "chưa có nội dung"],
     ["câu chọn không có lựa chọn", [{ id: "f_aaaaaaaa", type: "single_choice", label: "x", options: ["", " "] }], "ít nhất một lựa chọn"],
     ["lựa chọn trùng (không phân biệt hoa thường)", [{ id: "f_aaaaaaaa", type: "multi_choice", label: "x", options: ["Có", "có"] }], "bị trùng"],
-    ["quá 60 trường", Array.from({ length: 61 }, (_, i) => ({ id: `f_${String(i).padStart(8, "a")}`, type: "short_text", label: "x" })), "tối đa 60"]
+    ["quá 300 trường", Array.from({ length: 301 }, (_, i) => ({ id: `f_${String(i).padStart(8, "a")}`, type: "short_text", label: "x" })), "tối đa 300"]
   ])("từ chối: %s", (_name, raw, message) => {
     const parsed = parseFieldDefinitions(raw);
     expect(parsed.ok).toBe(false);

@@ -401,7 +401,7 @@ export function EventForm({
                 <span className="text-xs text-slate-500">Sức chứa tính theo</span>
                 <select name="capacity_basis" defaultValue={event?.capacity_basis === "confirm" ? "confirm" : "registration"} className="mt-1 w-full rounded border px-3 py-1.5 text-sm">
                   <option value="registration">Số Đăng ký (mặc định)</option>
-                  <option value="confirm">Số Confirm (cần form Confirm gắn sự kiện)</option>
+                  <option value="confirm">Số Confirm (cần form Confirm hoặc Đăng ký nhận QR gắn sự kiện)</option>
                 </select>
               </label>
             </div>

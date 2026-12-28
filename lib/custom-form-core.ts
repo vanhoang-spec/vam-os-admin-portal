@@ -108,7 +108,15 @@ export const CUSTOM_FORM_LIMITS = {
   help: 1000,
   option: 200,
   options: 50,
-  fields: 60,
+  /**
+   * Trần số trường (VAM00065; trước là 60, cùng con số với CHECK custom_forms_fields_check trong database).
+   * Trường nặng nhất là ô chữ dài 5.000 ký tự (~15 KB tiếng Việt) và lưới 30 hàng. Ba trần kỹ thuật thật:
+   *   - một lần gửi / lưu qua server action tối đa 10 MB → ~660 trường nặng nhất;
+   *   - nháp trên Safari ~2,5 triệu ký tự mỗi trang web → ~500 trường;
+   *   - Excel 16.384 cột → 546 lưới 30 hàng.
+   * 300 nằm dưới cả ba, còn dư chỗ cho nháp của form khác trên cùng máy.
+   */
+  fields: 300,
   shortText: 500,
   longText: 5000,
   url: 1000,

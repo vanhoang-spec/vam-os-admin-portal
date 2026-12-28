@@ -1,9 +1,9 @@
 "use client";
 
-import { EVENT_FORM_LINK_TYPES } from "@/lib/event-confirm-core";
+import { EVENT_FORM_LINK_TYPES, eventFormLinkTypeOf } from "@/lib/event-confirm-core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Card } from "@/components/ui";
 import type { CustomFormAdminResult } from "@/lib/custom-form-action-types";
 import {
@@ -11,6 +11,7 @@ import {
   BRANCHING_CHOICE_TYPES,
   CHOICE_TYPES,
   CUSTOM_FORM_FIELD_TYPES,
+  CUSTOM_FORM_LIMITS,
   CUSTOM_FORM_STATUS_LABELS,
   CUSTOM_FORMS_PATH,
   DEFAULT_LINEAR_SCALE,
@@ -72,7 +73,7 @@ export type BuilderForm = {
   fields: CustomFormField[];
   /** Sự kiện liên kết (VAM00008). */
   eventId: string | null;
-  /** VAM00046: "registration" (Đăng ký, mặc định) hoặc "confirm". */
+  /** VAM00046, VAM00065: "registration" (Đăng ký, mặc định), "confirm" hoặc "registration_qr". */
   eventLinkType?: string;
   registrationLimit: number | null;
   /** Chỉ nhận người đã có trên hệ thống (VAM00009). */
@@ -150,6 +151,19 @@ function TargetSelect({
 }
 
 /**
+ * Khung một trường, chỉ vẽ lại khi `deps` đổi (VAM00065). Form tới 300 trường: không có nó thì mỗi phím gõ vẽ
+ * lại cả 300 khung và ô nhập khựng thấy rõ. Mọi thứ `render` đọc ngoài `deps` phải ổn định hoặc đọc qua ref —
+ * nếu không, nút của một khung chưa vẽ lại sẽ chạy trên danh sách trường cũ và xoá mất thay đổi vừa gõ.
+ */
+const FieldFrame = memo(
+  function FieldFrame({ render }: { deps: readonly unknown[]; render: () => ReactNode }) {
+    return <>{render()}</>;
+  },
+  (before, after) => before.deps.length === after.deps.length && before.deps.every((dep, i) => Object.is(dep, after.deps[i]))
+);
+const NO_OPTIONS: string[] = [];
+
+/**
  * Trình tạo form (BTC 15/10/2026). Mọi thay đổi chỉ nằm trên trang cho tới khi bấm "Lưu form"; máy
  * chủ kiểm lại toàn bộ khi lưu. Form đã có câu trả lời thì câu hỏi cũ không xoá / không đổi loại được
  * (chỉ ẩn) — trang khoá sẵn những nút đó và máy chủ cũng từ chối, để dữ liệu cũ không lệch cột.
@@ -184,7 +198,7 @@ export function FormBuilder({
   const [programId, setProgramId] = useState(form.programId ?? "");
   const [thankYou, setThankYou] = useState(form.thankYou);
   const [eventId, setEventId] = useState(form.eventId ?? "");
-  const [eventLinkType, setEventLinkType] = useState(form.eventLinkType === "confirm" ? "confirm" : "registration");
+  const [eventLinkType, setEventLinkType] = useState(() => eventFormLinkTypeOf(form.eventLinkType));
   const [registrationLimit, setRegistrationLimit] = useState(form.registrationLimit === null ? "" : String(form.registrationLimit));
   const [requireKnownPerson, setRequireKnownPerson] = useState(form.requireKnownPerson);
   const [themeColor, setThemeColor] = useState(form.themeColor ?? "");
@@ -216,6 +230,10 @@ export function FormBuilder({
   const [closesDate, setClosesDate] = useState(closes.date);
   const [closesTime, setClosesTime] = useState(closes.time);
   const [fields, setFields] = useState<EditableField[]>(() => form.fields.map(toEditable));
+  const latestFields = useRef(fields);
+  useLayoutEffect(() => {
+    latestFields.current = fields;
+  }, [fields]);
   const [status, setStatus] = useState<CustomFormStatus>(form.status);
   const [newType, setNewType] = useState<CustomFormFieldType>("short_text");
   const [dirty, setDirty] = useState(false);
@@ -278,8 +296,8 @@ export function FormBuilder({
     }));
   };
   const remove = (id: string) => {
-    const target = fields.find((f) => f.id === id);
-    const rest = fields.filter((f) => f.id !== id);
+    const target = latestFields.current.find((f) => f.id === id);
+    const rest = latestFields.current.filter((f) => f.id !== id);
     setFields(target?.type === "page_break" ? dropPageLinks(rest, target) : rest);
     touch();
   };
@@ -313,7 +331,7 @@ export function FormBuilder({
     const choice = CHOICE_TYPES.has(type);
     const grid = type === "likert_grid";
     // Đổi ngắt trang sang loại khác cũng là xoá trang đó.
-    if (field.type === "page_break" && type !== "page_break") setFields(dropPageLinks(fields, field));
+    if (field.type === "page_break" && type !== "page_break") setFields(dropPageLinks(latestFields.current, field));
     updateField(field.id, {
       type,
       required: type === "section" ? false : field.required,
@@ -557,7 +575,7 @@ export function FormBuilder({
                   value={eventLinkType}
                   disabled={locked}
                   onChange={(e) => {
-                    setEventLinkType(e.target.value === "confirm" ? "confirm" : "registration");
+                    setEventLinkType(eventFormLinkTypeOf(e.target.value));
                     touch();
                   }}
                 >
@@ -570,7 +588,9 @@ export function FormBuilder({
                 <span className="text-xs text-slate-600">
                   {eventLinkType === "confirm"
                     ? "Confirm: chỉ nhận người đã đăng ký sự kiện (nhận diện theo email). Hợp lệ thì đánh dấu Đã Confirm và gửi thư kèm vé QR; mỗi người Confirm một lần. Chưa đăng ký thì bị từ chối và được nhắc điền form Đăng ký trước."
-                    : "Đăng ký: ghi nhận đăng ký. Nếu sự kiện có thêm form Confirm (chưa đóng) thì không gửi thư/QR lúc đăng ký — QR gửi khi Confirm."}
+                    : eventLinkType === "registration_qr"
+                      ? "Đăng ký nhận QR: gửi form xong là đăng ký và Confirm luôn, thư xác nhận kèm vé QR đi ngay — không cần form Confirm. Sự kiện cần duyệt hoặc đã đủ chỗ (có danh sách chờ) thì người điền vẫn phải chờ BTC, chưa tính là Đã Confirm. Sự kiện tắt check-in bằng QR thì thư không kèm mã."
+                      : "Đăng ký: ghi nhận đăng ký. Nếu sự kiện có thêm form Confirm (chưa đóng) thì không gửi thư/QR lúc đăng ký — QR gửi khi Confirm."}
                 </span>
               </label>
             ) : null}
@@ -879,9 +899,13 @@ export function FormBuilder({
           const question = isQuestion(field);
           const pageBreak = field.type === "page_break";
           const laterPages = fields.slice(index + 1).filter((f) => f.type === "page_break" && !f.hidden);
-          const savedOptions = freeOptions.has(field.id) ? [] : lockedOptions.get(field.id) ?? [];
-          return (
-            <Card key={field.id} className={pageBreak ? "border-dashed bg-slate-50" : undefined}>
+          const savedOptions = freeOptions.has(field.id) ? NO_OPTIONS : lockedOptions.get(field.id) ?? NO_OPTIONS;
+          const deps = [
+            field, index, fields.length, questionNumber.get(field.id), fieldLocked, savedOptions, form.fields,
+            laterPages.map((f) => `${f.id}:${f.label}`).join("|")
+          ];
+          const render = () => (
+            <Card className={pageBreak ? "border-dashed bg-slate-50" : undefined}>
               <div className="grid gap-2" data-field={field.id}>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-semibold uppercase text-slate-500">{question ? `Câu ${questionNumber.get(field.id)}` : pageBreak ? "Ngắt trang — phần dưới sang trang mới" : "Khối tiêu đề"}</span>
@@ -1040,6 +1064,7 @@ export function FormBuilder({
               </div>
             </Card>
           );
+          return <FieldFrame key={field.id} deps={deps} render={render} />;
         })}
       </div>
 
@@ -1052,9 +1077,12 @@ export function FormBuilder({
               </option>
             ))}
           </select>
-          <button type="button" data-testid="add-field" className={SMALL_BUTTON} onClick={addField}>
+          <button type="button" data-testid="add-field" className={SMALL_BUTTON} disabled={fields.length >= CUSTOM_FORM_LIMITS.fields} onClick={addField}>
             + Thêm trường
           </button>
+          <span className="text-xs text-slate-600" data-testid="field-count">
+            {fields.length}/{CUSTOM_FORM_LIMITS.fields} trường
+          </span>
         </div>
       </Card>
 

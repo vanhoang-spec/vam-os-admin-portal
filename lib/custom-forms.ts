@@ -358,7 +358,7 @@ export async function saveCustomForm(id: string, payload: CustomFormSavePayload)
       }
       // VAM00046: câu trả lời cũ là đăng ký (hoặc Confirm); đổi loại giữa chừng làm lệch nghĩa của chúng.
       if (current.eventId && current.eventLinkType !== settings.eventLinkType) {
-        return { ok: false, message: "Form đã có câu trả lời — không đổi Loại liên kết (Đăng ký / Confirm) được nữa." };
+        return { ok: false, message: "Form đã có câu trả lời — không đổi Loại liên kết (Đăng ký / Confirm / Đăng ký nhận QR) được nữa." };
       }
     }
     if (settings.eventId) {
