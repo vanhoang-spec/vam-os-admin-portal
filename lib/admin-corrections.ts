@@ -473,6 +473,14 @@ export async function updateActionItem(input: {
   return { ok: true, message: "Đã cập nhật action item." };
 }
 
+/**
+ * Recap còn được tính khi so trùng: mọi trạng thái trừ "deleted" (VAM00067). Bài đã xoá mềm vẫn nằm trong
+ * bảng nhưng không chặn bài mới. Lọc ở đây chứ không dùng .neq("status","deleted"): SQL bỏ luôn dòng status null.
+ */
+function countsAsExistingRecap(row: JsonRecord) {
+  return row.status !== "deleted";
+}
+
 export async function addManualRecap(input: JsonRecord): Promise<MutationResult> {
   const access = await requireWorkflowAdmin();
   if (!access.ok) return { ok: false, message: access.message };
@@ -495,13 +503,11 @@ export async function addManualRecap(input: JsonRecord): Promise<MutationResult>
 
   if (matchId && meetingDate) {
     const { data: existing } = await client.from("mentoring_recaps")
-      .select("id")
+      .select("id,status")
       .eq("match_id", matchId)
-      .eq("meeting_date", meetingDate)
-      .limit(1)
-      .maybeSingle();
-    
-    if (existing) {
+      .eq("meeting_date", meetingDate);
+
+    if (((existing ?? []) as JsonRecord[]).some(countsAsExistingRecap)) {
       return { ok: false, message: `Hệ thống đã có recap cho match này vào ngày ${meetingDate}.` };
     }
   }
@@ -771,7 +777,7 @@ function chunks<T>(items: T[], size = 200): T[][] {
 async function loadRecapUploadContext(client: any, seasonId: string, rows: RecapUploadRow[]): Promise<{ context: RecapUploadContext | null; error: string | null }> {
   const matches = await selectPaged(client, "matches", "id,mentor_person_id,mentee_person_id,status", (q) => q.eq("season_id", seasonId));
   if (matches.error) return { context: null, error: matches.error };
-  const recaps = await selectPaged(client, "mentoring_recaps", "id,match_id,mentor_person_id,mentee_person_id,meeting_date,posted_date,recap_url", (q) => q.eq("season_id", seasonId));
+  const recaps = await selectPaged(client, "mentoring_recaps", "id,match_id,mentor_person_id,mentee_person_id,meeting_date,posted_date,recap_url,status", (q) => q.eq("season_id", seasonId));
   if (recaps.error) return { context: null, error: recaps.error };
 
   const codes = Array.from(new Set(rows.flatMap((row) => {
@@ -805,7 +811,7 @@ async function loadRecapUploadContext(client: any, seasonId: string, rows: Recap
       matches: matches.data.map((m) => ({ id: String(m.id), mentorPersonId: text(m.mentor_person_id), menteePersonId: text(m.mentee_person_id), status: text(m.status) })),
       people: Array.from(new Map(people.map((p) => [String(p.id), { id: String(p.id), fullName: text(p.full_name), memberCode: text(p.member_code) }])).values()),
       legacyMenteeCodes: legacy.filter((l) => l.person_id && l.mentee_code).map((l) => ({ code: String(l.mentee_code), personId: String(l.person_id) })),
-      existingRecaps: recaps.data.map((r) => ({
+      existingRecaps: recaps.data.filter(countsAsExistingRecap).map((r) => ({
         id: String(r.id),
         matchId: text(r.match_id),
         mentorPersonId: text(r.mentor_person_id),
