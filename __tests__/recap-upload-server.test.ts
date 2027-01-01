@@ -17,7 +17,7 @@ vi.mock("@/lib/program-scope", () => ({
 
 import { getSupabaseServiceRoleClient } from "@/lib/supabase-server";
 import { canOperateSeason } from "@/lib/program-scope";
-import { commitRecapUpload, previewRecapUpload } from "@/lib/admin-corrections";
+import { addManualRecap, commitRecapUpload, previewRecapUpload } from "@/lib/admin-corrections";
 import { keepDecisionValue, parseKeepDecisions } from "@/lib/recap-upload-core";
 
 const db = createFakeDb();
@@ -134,5 +134,46 @@ describe("commitRecapUpload", () => {
     const result = await commitRecapUpload({ seasonCode: "S12", table: TABLE, fingerprint, keep: [], previewToken: "00000000-0000-4000-8000-000000000001", fileName: "recap.xlsx" });
     expect(result.ok).toBe(false);
     expect(insertsFor(db, "activity_correction_log")).toEqual([]);
+  });
+});
+
+describe("VAM00067: recap đã xoá mềm không chặn bài mới", () => {
+  const input = { seasonCode: "S12", table: TABLE, keep: [], previewToken: "00000000-0000-4000-8000-000000000001", fileName: "recap.xlsx" };
+  const old = () => db.tables.mentoring_recaps[0] as Record<string, unknown>;
+  const manual = { season_code: "S12", match_id: "m1", mentor_person_id: "p-mentor", mentee_person_id: "p-mentee", meeting_date: "2026-11-01", meeting_type: "1on1_primary", status: "submitted" };
+
+  it("upload: bài trùng chỉ còn trong Deleted thì ghi bản mới độc lập, bài cũ giữ nguyên", async () => {
+    old().status = "deleted";
+    const before = { ...old() };
+    const { fingerprint, preview: p } = await preview();
+    expect(p.duplicateCount).toBe(0);
+    expect(await commitRecapUpload({ ...input, fingerprint })).toMatchObject({ ok: true, inserted: 3, skipped: 0 });
+    const rows = insertsFor(db, "mentoring_recaps")[0].rows as Array<Record<string, unknown>>;
+    expect(rows.map((row) => row.id)).not.toContain("r-old");
+    expect(db.tables.mentoring_recaps.find((row: any) => row.id === "r-old")).toEqual(before);
+  });
+
+  it.each(["submitted", "needs_review", "invalid", "duplicate", "excluded", null])("upload: bài đang có trạng thái %s vẫn bị tính là trùng", async (status) => {
+    old().status = status;
+    expect((await preview()).preview.duplicateCount).toBe(1);
+  });
+
+  it("upload: vừa có bài đã xoá vừa có bài còn sống thì chỉ báo trùng bài còn sống", async () => {
+    db.tables.mentoring_recaps.push({ ...old(), id: "r-xoa", status: "deleted" });
+    const { preview: p } = await preview();
+    expect(p.rows.flatMap((row) => row.duplicates)).toEqual([expect.objectContaining({ kind: "db", recapId: "r-old" })]);
+  });
+
+  it("thêm từng bài: chỉ còn bài đã xoá thì ghi được", async () => {
+    old().status = "deleted";
+    expect(await addManualRecap(manual)).toMatchObject({ ok: true });
+    expect(insertsFor(db, "mentoring_recaps")).toHaveLength(1);
+  });
+
+  it.each(["submitted", "excluded", null])("thêm từng bài: còn bài %s (kèm một bài đã xoá) thì vẫn chặn", async (status) => {
+    old().status = status;
+    db.tables.mentoring_recaps.unshift({ ...old(), id: "r-xoa", status: "deleted" });
+    expect(await addManualRecap(manual)).toMatchObject({ ok: false, message: expect.stringContaining("đã có recap") });
+    expect(insertsFor(db, "mentoring_recaps")).toEqual([]);
   });
 });
