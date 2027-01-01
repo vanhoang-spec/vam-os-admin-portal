@@ -61,6 +61,7 @@ import {
 } from "@/lib/bulk-mail-recap-notice-core";
 import { normalizeEmailAddress } from "@/lib/email-core";
 import { DAILY_EMAIL_LIMIT } from "@/lib/email-quota-core";
+import { dauLuotGui, idLoCuaLuotGui, LO_TRUNG_MESSAGE } from "@/lib/bulk-mail-chong-trung";
 import { countSentInWindow } from "@/lib/mentee-invite-dispatch";
 import { escapeIlikePattern } from "@/lib/identity";
 import { readAllPages, readAllPagesIn, readBounded } from "@/lib/paged-read";
@@ -1660,6 +1661,8 @@ export async function createCustomEmailBatch(input: {
   kind: TemplateKind;
   templateId: string;
   recipients: BulkRecipient[];
+  /** Nội dung thư + tệp của lượt gửi, để chặn mở hai lô giống hệt (VAM00068). */
+  noiDungLuot?: unknown[];
   note: string;
   actorAdminUserId: string | null;
 }): Promise<{ batch: EmailBatchRow | null; error: string | null }> {
@@ -1677,6 +1680,8 @@ export async function createNoRecapEmailBatch(input: {
   templateId: string;
   month: string;
   recipients: BulkRecipient[];
+  /** Nội dung thư + tệp của lượt gửi, để chặn mở hai lô giống hệt (VAM00068). */
+  noiDungLuot?: unknown[];
   note: string;
   actorAdminUserId: string | null;
 }): Promise<{ batch: EmailBatchRow | null; error: string | null }> {
@@ -1690,6 +1695,8 @@ export async function createRecapNoticeEmailBatch(input: {
   kind: TemplateKind;
   templateId: string;
   recipients: BulkRecipient[];
+  /** Nội dung thư + tệp của lượt gửi, để chặn mở hai lô giống hệt (VAM00068). */
+  noiDungLuot?: unknown[];
   note: string;
   actorAdminUserId: string | null;
 }): Promise<{ batch: EmailBatchRow | null; error: string | null }> {
@@ -1706,6 +1713,8 @@ async function createFrozenEmailBatch(input: {
   audience: "custom" | typeof RECAP_AUDIENCE | typeof RECAP_NOTICE_AUDIENCE;
   audienceMonth?: string;
   recipients: BulkRecipient[];
+  /** Nội dung thư + tệp của lượt gửi, để chặn mở hai lô giống hệt (VAM00068). */
+  noiDungLuot?: unknown[];
   note: string;
   actorAdminUserId: string | null;
 }): Promise<{ batch: EmailBatchRow | null; error: string | null }> {
@@ -1720,6 +1729,7 @@ async function createFrozenEmailBatch(input: {
     audience: input.audience,
     ...(input.audience === RECAP_AUDIENCE ? { audienceMonth: input.audienceMonth } : {}),
     requestedCount: input.recipients.length,
+    ...(input.noiDungLuot ? { luotGui: { noiDung: input.noiDungLuot, recipients: input.recipients } } : {}),
     note: input.note,
     actorAdminUserId: input.actorAdminUserId
   });
@@ -1836,6 +1846,51 @@ export async function listEmailBatches(
   return { rows: ((data ?? []) as Record<string, unknown>[]).map(toBatch), error: null };
 }
 
+/** Id cho lô của lượt gửi này, hoặc lý do không mở lô. Không tra được thì không mở (fail-closed). */
+async function idChoLuotGui(
+  client: any,
+  input: {
+    seasonId: string;
+    templateId: string;
+    audience: BulkAudience;
+    audienceEventId?: string | null;
+    audienceCoversSeries?: boolean;
+    audienceMonth?: string | null;
+    luotGui: { noiDung: unknown[]; recipients: BulkRecipient[] };
+  }
+): Promise<{ id: string | null; error: string | null }> {
+  const dau = dauLuotGui({
+    chung: [
+      input.seasonId,
+      input.templateId,
+      input.audience,
+      input.audienceEventId ?? null,
+      input.audienceCoversSeries === true,
+      input.audienceMonth ?? null,
+      input.luotGui.noiDung
+    ],
+    nguoiNhan: input.luotGui.recipients.map((row) => [
+      row.email,
+      row.fullName,
+      row.ccEmails ?? [],
+      giaTriLoTuyChinh(row) ?? null,
+      row.recapStats ?? null,
+      row.mentorRecap ?? null
+    ])
+  });
+  const ids = idLoCuaLuotGui(dau, Date.now());
+  const { data, error } = await client.from("email_batches").select("id, status").in("id", [...ids.hienTai, ...ids.truoc]);
+  if (error) {
+    log("createEmailBatch:chongTrung", error);
+    return { id: null, error: VI_ERROR };
+  }
+  const rows = (data ?? []) as Array<{ id: string; status: string }>;
+  if (rows.some((row) => row.status !== "failed")) return { id: null, error: LO_TRUNG_MESSAGE };
+  const used = new Set(rows.map((row) => String(row.id)));
+  const id = ids.hienTai.find((value) => !used.has(value)) ?? null;
+  return id ? { id, error: null } : { id: null, error: "Lượt gửi này đã lỗi nhiều lần liên tiếp. Chờ vài phút rồi thử lại." };
+}
+
 export async function createEmailBatch(input: {
   seasonId: string;
   kind: TemplateKind;
@@ -1848,6 +1903,8 @@ export async function createEmailBatch(input: {
   requestedCount: number;
   note: string;
   actorAdminUserId: string | null;
+  /** Có thì hai lượt gửi giống hệt trong vài phút chỉ mở được MỘT lô (VAM00068). */
+  luotGui?: { noiDung: unknown[]; recipients: BulkRecipient[] };
 }): Promise<{ batch: EmailBatchRow | null; error: string | null }> {
   const client = getSupabaseServiceRoleClient();
   if (!client) return { batch: null, error: VI_ERROR };
@@ -1858,9 +1915,13 @@ export async function createEmailBatch(input: {
     return { batch: null, error: "Chưa chọn tháng cho nhóm mentee chưa có recap." };
   }
 
+  const luot = input.luotGui ? await idChoLuotGui(client, { ...input, luotGui: input.luotGui }) : null;
+  if (luot?.error) return { batch: null, error: luot.error };
+
   const { data, error } = await client
     .from("email_batches")
     .insert({
+      ...(luot?.id ? { id: luot.id } : {}),
       season_id: input.seasonId,
       kind: input.kind,
       template_id: input.templateId,
@@ -1880,6 +1941,10 @@ export async function createEmailBatch(input: {
     .single();
 
   if (error || !data) {
+    // 23505 trên id tự tính: yêu cầu giống hệt vừa mở lô này trước ta một nhịp.
+    if (luot?.id && (error as { code?: string } | null)?.code === "23505") {
+      return { batch: null, error: LO_TRUNG_MESSAGE };
+    }
     log("createEmailBatch", error);
     // 23514 = CHECK chặn nhóm mới: migration VAM00044 chưa áp. Chưa dòng nào được ghi.
     if (input.audience === RECAP_NOTICE_AUDIENCE && (error as { code?: string } | null)?.code === "23514") {

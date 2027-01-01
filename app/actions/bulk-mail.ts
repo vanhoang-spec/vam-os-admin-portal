@@ -174,6 +174,14 @@ async function attachmentsFromForm(
   return { ok: true, files: checked.files };
 }
 
+/** Thứ làm hai lượt gửi khác nhau dù cùng mẫu và cùng người: chữ của mẫu (đã sửa chưa) và tệp kèm. */
+function noiDungLuotGui(
+  template: { subject: string; body: string; bodyHtml?: string | null },
+  files: TepDaKiem[]
+): unknown[] {
+  return [template.subject, template.body, template.bodyHtml ?? null, files.map((file) => [file.name, file.size])];
+}
+
 function withAttachmentNote(message: string, count: number): string {
   return count ? `${message} Mỗi thư kèm ${count} tệp.` : message;
 }
@@ -362,6 +370,7 @@ export async function startBulkSendAction(
             templateId: row.id,
             month: month ?? "",
             recipients: recipients.partition.sendable,
+            noiDungLuot: noiDungLuotGui(row, files.files),
             note,
             actorAdminUserId: auth.adminUserId
           })
@@ -372,6 +381,7 @@ export async function startBulkSendAction(
             audience,
             ...(audience === "event" ? { audienceEventId: eventId, audienceCoversSeries: coversSeries } : {}),
             requestedCount: expected,
+            luotGui: { noiDung: noiDungLuotGui(row, files.files), recipients: recipients.partition.sendable },
             note,
             actorAdminUserId: auth.adminUserId
           });
@@ -661,6 +671,7 @@ export async function startCustomBulkSendAction(
       kind: row.kind,
       templateId: row.id,
       recipients: selected.rows,
+      noiDungLuot: noiDungLuotGui(row, files.files),
       note: `${withExternalLabel(universe.label, externals.length)} · ${row.name}`,
       actorAdminUserId: auth.adminUserId
     });
@@ -1033,6 +1044,7 @@ export async function startRecapNoticeAction(
         kind: plan.row.kind,
         templateId: plan.row.id,
         recipients: plan.recipients,
+        noiDungLuot: noiDungLuotGui(plan.row, files.files),
         note: plan.note,
         actorAdminUserId: auth.adminUserId
       });
