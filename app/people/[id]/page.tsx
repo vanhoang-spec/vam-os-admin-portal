@@ -4,6 +4,8 @@ import { isParticipationRole, participationLabel } from "@/lib/recruitment-permi
 import { getCurrentAdminUser } from "@/lib/admin-auth";
 import { canEditRecaps } from "@/lib/auth-constants";
 import { recapStatusLabel } from "@/lib/ui-labels";
+import { docCaseTheoCap } from "@/lib/drop-cases";
+import { BEN_DROP_NHAN, TRANG_THAI_CASE_NHAN, ketQuaNhan } from "@/lib/drop-case-core";
 import { createCrmNoteFormAction, getCrmNotesByPerson, getPersonSeasonMemberships, type CrmNote, type PersonSeasonMembership } from "@/lib/lifecycle-crm";
 import {
   getApplications,
@@ -40,7 +42,7 @@ import { ROUND2_MENTOR_CAP } from "@/lib/matching-round2-core";
 import { MENTOR_CAPACITY_MAX, mentorCapacityEditState, mentorCapacityView, storedMentorCapacity } from "@/lib/mentor-capacity";
 import { MENTOR_CAPACITY_SEASON_CODE } from "@/lib/mentor-capacity-admin";
 import { displayMemberCode } from "@/lib/member-code-core";
-import { canEditMentorCapacity, canManageMemberCode } from "@/lib/permissions";
+import { canHandleDropCase, canEditMentorCapacity, canManageMemberCode } from "@/lib/permissions";
 import { MemberCodePanel } from "./member-code-panel";
 import type { Event, EventParticipation, FunctionArea, Industry, Match, MenteeProfile, MentorProfile, MentoringRecap, OperationalTeamAssignment, Person, Program, Season } from "@/lib/types";
 import { displayAdminNote, displayCode, displayOptional, displayText, formatDate, text } from "@/lib/utils";
@@ -379,6 +381,9 @@ export default async function PersonDetailPage(props: { params: Promise<{ id: st
   }));
   const currentMeetingMonth = currentMonth();
   const relatedMatches = Array.from(new Map([...mentorMatches, ...menteeMatches].map((match) => [match.id, match])).values());
+  // Người không xử lý được Drop Case thì không thấy khung: docCaseTheoCap trả rỗng cho họ, và "chưa tạo case" sẽ là câu sai.
+  const droppedMatches = canHandleDropCase(adminUser.role) ? relatedMatches.filter((match) => normalizeStatus(match.status) === "dropped") : [];
+  const dropCaseRes = await docCaseTheoCap(droppedMatches.map((match) => match.id));
   const activeMatchCount = relatedMatches.filter((match) => normalizeStatus(match.status) === "active").length;
   const menteeCount = new Set(mentorMatches.map((match) => match.mentee_person_id).filter(Boolean)).size;
   const mentorCount = new Set(menteeMatches.map((match) => match.mentor_person_id).filter(Boolean)).size;
@@ -576,6 +581,28 @@ export default async function PersonDetailPage(props: { params: Promise<{ id: st
 
       <Card className="mb-4">
         <h2 className="mb-3 text-base font-semibold text-vam-ink">Ghi chú CRM</h2>
+        {droppedMatches.length ? (
+          <div className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-vam-ink" data-testid="person-drop-cases">
+            <h3 className="mb-1 font-semibold">Drop Case</h3>
+            <ErrorBox message={dropCaseRes.error} />
+            <ul className="space-y-1">
+              {droppedMatches.map((match) => {
+                const c = dropCaseRes.cases.get(match.id);
+                return (
+                  <li key={match.id} className="flex flex-wrap items-center gap-x-2">
+                    <span>
+                      {displayCode(seasonsById.get(match.season_id ?? "")?.code)} ·{" "}
+                      {c
+                        ? `${TRANG_THAI_CASE_NHAN[c.trangThai]} · ${BEN_DROP_NHAN[c.benDrop]} drop · Phụ trách: ${c.phuTrachTen ?? "chưa giao"}${c.ketQua ? ` · Kết quả: ${ketQuaNhan(c.ketQua, c.ketQuaKhac)}` : ""}`
+                        : "Cặp đã dừng, chưa tạo case"}
+                    </span>
+                    <Link href={`/matches/${match.id}#drop-case`} className="font-medium text-vam-green">{c ? "Mở case" : "Tạo case"}</Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
         {canCreateCrmNote ? (
           <form action={createCrmNoteFormAction} className="mb-4 grid gap-3 rounded-md border border-vam-line bg-slate-50 p-3">
             <input type="hidden" name="person_id" value={params.id} />

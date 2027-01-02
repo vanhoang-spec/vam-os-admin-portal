@@ -31,6 +31,7 @@ import {
   buildInterviewSlotInviteEmail,
   buildMatchingRound2InviteEmail,
   buildBaoLoiHoiLaiEmail,
+  buildDropCaseAssignedEmail,
   buildCustomFormMentorSubmissionEmail,
   buildCustomFormReceiptEmail,
   buildMatchingRound2ReminderEmail,
@@ -378,6 +379,23 @@ export const EMAIL_SAMPLES: readonly EmailSample[] = [
         tieuDe: "Không xuất được file Excel danh sách mentee",
         cauHoi: "Bạn cho mình biết bạn đang ở trang nào, chọn mùa nào và chụp màn hình lúc bấm “Xuất Excel” giúp nhé?",
         replyUrl: `${ORIGIN}/bao-loi?ticket=VAM00012`
+      })
+    )
+  },
+  {
+    kind: "drop_case_assigned",
+    group: "Vận hành nội bộ",
+    title: "Giao xử lý Drop Case",
+    audience: "Thành viên ban tổ chức được giao phụ trách một Drop Case",
+    trigger: "Khi tạo Drop Case có người phụ trách, hoặc đổi người phụ trách, ở trang chi tiết cặp ghép.",
+    note: "Mỗi lần giao gửi một lá. Thư không ghi lý do Drop; người nhận đăng nhập VAM OS để xem.",
+    body: built(
+      buildDropCaseAssignedEmail({
+        recipientName: "Lê Thu Hà",
+        mentorName: MENTOR,
+        menteeName: MENTEE,
+        hanText: "15/01/2027",
+        caseUrl: `${ORIGIN}/matches/ma-vi-du`
       })
     )
   },

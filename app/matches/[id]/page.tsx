@@ -3,12 +3,14 @@ import { Card, DetailGrid, EmptyState, ErrorBox, ExternalLinkButton, PageHeader 
 import { getMatch, getSeasons, keyById } from "@/lib/data";
 import { getMatchRelatedDisplayData } from "@/lib/matches";
 import { matchingRoundLabel } from "@/lib/matching-round";
-import { canBrowseOperations } from "@/lib/permissions";
-import { getAdminScopeContext, getScopeFilter } from "@/lib/program-scope";
+import { canBrowseOperations, canHandleDropCase } from "@/lib/permissions";
+import { canOperateSeason, getAdminScopeContext, getScopeFilter } from "@/lib/program-scope";
 import { displayMemberCode } from "@/lib/member-code-core";
 import { displayCode, displayText } from "@/lib/utils";
 import { getCurrentAdminUser } from "@/lib/admin-auth";
 import { redirect } from "next/navigation";
+import { DropCasePanel } from "@/components/drop-case-panel";
+import { docCaseTheoCap, dsNguoiPhuTrach } from "@/lib/drop-cases";
 
 export default async function MatchDetailPage(props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
@@ -21,7 +23,8 @@ export default async function MatchDetailPage(props: { params: Promise<{ id: str
   if (!adminUser) redirect("/login");
   if (!canBrowseOperations(adminUser.role)) redirect("/matches");
 
-  const scope = await getScopeFilter(await getAdminScopeContext());
+  const scopeContext = await getAdminScopeContext();
+  const scope = await getScopeFilter(scopeContext);
   const [match, seasons] = await Promise.all([
     getMatch(params.id, scope),
     getSeasons(scope)
@@ -44,6 +47,15 @@ export default async function MatchDetailPage(props: { params: Promise<{ id: str
       </>
     );
   }
+
+  // Drop Case (VAM00066): chỉ đọc case của đúng cặp đã qua phép kiểm phạm vi mùa ở getMatch.
+  const daDung = match.data.status === "dropped";
+  const duocSuaCase = canHandleDropCase(adminUser.role) && (await canOperateSeason(scopeContext, match.data.season_id));
+  const [caseRes, nguoiPhuTrach] = await Promise.all([
+    docCaseTheoCap([match.data.id]),
+    duocSuaCase ? dsNguoiPhuTrach() : Promise.resolve([])
+  ]);
+  const dropCase = caseRes.cases.get(match.data.id) ?? null;
 
   return (
     <>
@@ -100,6 +112,31 @@ export default async function MatchDetailPage(props: { params: Promise<{ id: str
           />
         </Card>
       </div>
+      {daDung || dropCase ? (
+        <div id="drop-case" className="mt-4">
+          <Card>
+            <h2 className="mb-3 text-base font-semibold text-vam-ink">Drop Case</h2>
+            {caseRes.error ? (
+              <ErrorBox message={caseRes.error} />
+            ) : (
+              <DropCasePanel
+                matchId={match.data.id}
+                seasonId={match.data.season_id ?? null}
+                daDung={daDung}
+                dropCase={dropCase}
+                notes={caseRes.notes}
+                nguoi={nguoiPhuTrach}
+                nguoiLienHe={[
+                  ...(match.data.mentor_person_id ? [{ id: match.data.mentor_person_id, ten: `Mentor ${mentor?.full_name ?? "chưa rõ"}` }] : []),
+                  ...(match.data.mentee_person_id ? [{ id: match.data.mentee_person_id, ten: `Mentee ${mentee?.full_name ?? "chưa rõ"}` }] : [])
+                ]}
+                adminId={String(adminUser.id ?? "")}
+                duocSua={duocSuaCase}
+              />
+            )}
+          </Card>
+        </div>
+      ) : null}
       <div className="mt-4">
         <Link href="/matches" className="text-sm font-medium text-vam-green">Quay lại Matches</Link>
       </div>

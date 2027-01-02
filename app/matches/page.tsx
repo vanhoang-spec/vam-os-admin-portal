@@ -16,9 +16,26 @@ import { canOperateAnyScope, getAdminScopeContext } from "@/lib/program-scope";
 import { resolveSeasonContext, SeasonAccessDeniedError } from "@/lib/season-context";
 import { seasonLabel } from "@/lib/season-labels";
 import { matchStatusLabel } from "@/lib/ui-labels";
-import { displayText, formatDate } from "@/lib/utils";
+import { displayText, formatDate, formatDateTime } from "@/lib/utils";
 import { ManualMatchForm, MatchCancelForm } from "./matches-client";
 import { TableSearch } from "@/components/table-search";
+import { docCaseTheoCap, dsNguoiPhuTrach } from "@/lib/drop-cases";
+import { BEN_DROP_NHAN, LOC_CHUA_GIAO, LOC_CHUA_TAO, TRANG_THAI_CASE, TRANG_THAI_CASE_NHAN, ketQuaNhan, locTheoCase, type TomTatCase } from "@/lib/drop-case-core";
+
+/** Cột Drop Case ở danh sách cặp đã dừng (VAM00066): đủ để theo dõi mà không phải mở từng hồ sơ. */
+function DropCaseCell({ c }: { c: TomTatCase | undefined }) {
+  if (!c) return <span className="text-xs text-slate-400">Chưa tạo case</span>;
+  return (
+    <div className="space-y-0.5 text-xs leading-5 text-slate-600">
+      <div className="font-semibold text-vam-ink">{TRANG_THAI_CASE_NHAN[c.trangThai]} · {BEN_DROP_NHAN[c.benDrop]} drop</div>
+      <div>Phụ trách: {c.phuTrachTen ?? "chưa giao"}{c.han ? ` · hạn ${formatDate(c.han)}` : ""}</div>
+      {c.ketQua ? <div>Kết quả: {ketQuaNhan(c.ketQua, c.ketQuaKhac)}</div> : null}
+      {c.lienHeGanNhat ? <div className="line-clamp-2">Liên hệ {formatDate(c.lienHeGanNhat.luc)}: {c.lienHeGanNhat.noiDung}</div> : <div>Chưa có lần liên hệ nào</div>}
+      {c.nextAction ? <div className="line-clamp-2 text-amber-800">Next: {c.nextAction.noiDung || "—"}{c.nextAction.han ? ` (hạn ${formatDate(c.nextAction.han)})` : ""}</div> : null}
+      <div className="text-slate-400">Cập nhật {formatDateTime(c.capNhat)}</div>
+    </div>
+  );
+}
 
 function selectedParam(v: string | string[] | undefined) {
   return (Array.isArray(v) ? v[0] : v) ?? "";
@@ -52,6 +69,8 @@ export default async function MatchesPage(props: { searchParams?: Promise<{
     status?: string | string[];
     round?: string | string[];
     season?: string | string[];
+    case?: string | string[];
+    owner?: string | string[];
   }> }) {
   const searchParams = await props.searchParams;
 
@@ -111,6 +130,15 @@ export default async function MatchesPage(props: { searchParams?: Promise<{
     audienceRole: matchAudienceRole
   });
 
+  // Drop Case chỉ hiện khi đang xem cặp đã dừng. Lọc sau khi đọc: số cặp dừng một mùa nhỏ.
+  const xemDropCase = statusFilter === "dropped";
+  const locCase = { trangThai: selectedParam(searchParams?.case).trim(), phuTrach: selectedParam(searchParams?.owner).trim() };
+  const [caseRes, nguoiPhuTrach] = xemDropCase
+    ? await Promise.all([docCaseTheoCap(matchListRes.data.map((row) => row.id)), dsNguoiPhuTrach()])
+    : [null, []];
+  // Đọc case hỏng thì không lọc: bảng rỗng vì lỗi trông y như "không có cặp nào".
+  const matchRows = caseRes && !caseRes.error ? locTheoCase(matchListRes.data, caseRes.cases, locCase) : matchListRes.data;
+
   // Load candidates only when a batch is selected
   const candidatesRes =
     batchFilter && allowManage
@@ -128,6 +156,7 @@ export default async function MatchesPage(props: { searchParams?: Promise<{
       />
       {matchListRes.error ? <ErrorBox message={matchListRes.error} /> : null}
       {intakeBatchesRes.error ? <ErrorBox message={intakeBatchesRes.error} /> : null}
+      {caseRes?.error ? <ErrorBox message={caseRes.error} /> : null}
 
       {/* ── Filter bar ── */}
       <Card className="mb-4">
@@ -175,6 +204,39 @@ export default async function MatchesPage(props: { searchParams?: Promise<{
               <option value={UNASSIGNED_ROUND_PARAM}>Chưa gắn vòng</option>
             </select>
           </label>
+
+          {xemDropCase ? (
+            <>
+              <label className="block min-w-[160px] flex-1">
+                <span className="text-xs font-medium uppercase text-slate-500">Xử lý Drop Case</span>
+                <select
+                  name="case"
+                  defaultValue={locCase.trangThai}
+                  className="mt-1 w-full rounded-md border border-vam-line bg-white px-3 py-2 text-sm text-vam-ink outline-none focus:border-vam-green focus:ring-2 focus:ring-vam-mint"
+                >
+                  <option value="">Tất cả</option>
+                  <option value={LOC_CHUA_TAO}>Chưa tạo case</option>
+                  {TRANG_THAI_CASE.map((t) => (
+                    <option key={t} value={t}>{TRANG_THAI_CASE_NHAN[t]}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="block min-w-[160px] flex-1">
+                <span className="text-xs font-medium uppercase text-slate-500">Người phụ trách</span>
+                <select
+                  name="owner"
+                  defaultValue={locCase.phuTrach}
+                  className="mt-1 w-full rounded-md border border-vam-line bg-white px-3 py-2 text-sm text-vam-ink outline-none focus:border-vam-green focus:ring-2 focus:ring-vam-mint"
+                >
+                  <option value="">Tất cả</option>
+                  <option value={LOC_CHUA_GIAO}>Chưa giao</option>
+                  {nguoiPhuTrach.map((n) => (
+                    <option key={n.id} value={n.id}>{n.ten}</option>
+                  ))}
+                </select>
+              </label>
+            </>
+          ) : null}
 
           <div className="flex gap-2">
             <button
@@ -270,7 +332,7 @@ export default async function MatchesPage(props: { searchParams?: Promise<{
           <h2 className="mb-1 text-base font-semibold text-vam-ink">
             Danh sách matching{" "}
             <span className="text-sm font-normal text-slate-500">
-              ({matchListRes.data.length} {statusFilter !== "all" ? matchStatusLabel(statusFilter) : "tổng cộng"}
+              ({matchRows.length} {statusFilter !== "all" ? matchStatusLabel(statusFilter) : "tổng cộng"}
               {roundFilterLabel ? ` · ${roundFilterLabel}` : ""})
             </span>
           </h2>
@@ -278,32 +340,29 @@ export default async function MatchesPage(props: { searchParams?: Promise<{
             Vòng 1 = mentee được người phỏng vấn nhận ngay tại buổi phỏng vấn, ở mọi đợt — hệ thống tự gắn lúc nhận.
           </p>
 
-          {matchListRes.data.length === 0 ? (
+          {matchRows.length === 0 ? (
             <EmptyState message="Chưa có match nào phù hợp với bộ lọc." />
           ) : (
             <TableSearch placeholder="Tìm mentor, mentee, email, đợt, trạng thái… không cần dấu">
               <div className="vam-table-frame rounded-lg border border-vam-line bg-white">
                 <table className="min-w-full table-fixed divide-y divide-vam-line text-sm">
                   <colgroup>
-                    <col className="w-[24%]" />
-                    <col className="w-[24%]" />
-                    <col className="w-[15%]" />
-                    <col className="w-[14%]" />
-                    <col className="w-[13%]" />
-                    <col className="w-[10%]" />
+                    {(xemDropCase ? ["w-[19%]", "w-[19%]", "w-[13%]", "w-[11%]", "w-[28%]", "w-[10%]"] : ["w-[24%]", "w-[24%]", "w-[15%]", "w-[14%]", "w-[13%]", "w-[10%]"]).map((w, i) => (
+                      <col key={i} className={w} />
+                    ))}
                   </colgroup>
                   <thead className="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
                     <tr>
-                      <th className="w-[24%] px-4 py-3">Mentor</th>
-                      <th className="w-[24%] px-4 py-3">Mentee</th>
+                      <th className="px-4 py-3">Mentor</th>
+                      <th className="px-4 py-3">Mentee</th>
                       <th className="px-4 py-3">Vòng / Đợt / Nguồn</th>
                       <th className="px-4 py-3">Trạng thái</th>
-                      <th className="px-4 py-3">Thời điểm</th>
+                      <th className="px-4 py-3">{xemDropCase ? "Drop Case" : "Thời điểm"}</th>
                       <th className="px-4 py-3">Hành động</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-vam-line">
-                    {matchListRes.data.map((row) => (
+                    {matchRows.map((row) => (
                       <tr key={row.id} className="hover:bg-vam-mint/30">
                         <td className="px-4 py-3 align-top">
                           <div className="break-words font-medium leading-5 text-vam-ink">
@@ -331,7 +390,8 @@ export default async function MatchesPage(props: { searchParams?: Promise<{
                           ) : null}
                         </td>
                         <td className="px-4 py-3 align-top text-xs text-slate-500">
-                          <div>{formatDate(row.matched_at) || formatDate(row.starts_at as string | null | undefined)}</div>
+                          {xemDropCase ? <DropCaseCell c={caseRes?.cases.get(row.id)} /> : null}
+                          <div>{xemDropCase ? "Ghép: " : ""}{formatDate(row.matched_at) || formatDate(row.starts_at as string | null | undefined)}</div>
                           {row.ended_at ? (
                             <div className="text-red-500">Kết thúc: {formatDate(row.ended_at)}</div>
                           ) : null}

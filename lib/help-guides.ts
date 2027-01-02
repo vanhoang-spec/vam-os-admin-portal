@@ -251,10 +251,11 @@ export const HELP_GUIDES: Record<string, HelpGuide> = {
     notes: [
       "Dành cho Super admin, Admin, Core team, Support team và Reviewer. Mỗi người chỉ thấy việc tuyển chọn giao cho chính mình, kể cả Super admin. Viewer không vào được.",
       "Thẻ vàng “Mentoring issue cần xử lý” (Super admin, Admin, Core team, Support team): báo cáo mentor/mentee gửi qua link Báo ban tổ chức còn “Mới” hoặc “Đang xử lý”. Không giao riêng ai — cả nhóm cùng thấy; bấm “Mở” để xử lý. Đổi sang “Đã xử lý” thì báo cáo tự rời thẻ.",
+      "Thẻ “Xử lý Drop Case”: các Drop Case giao cho chính bạn. Bấm “Bắt đầu làm” để chuyển sang “Đang làm”, “Mở” để tới cặp ghép và ghi kết quả. Việc chỉ chuyển “Hoàn tất” khi case được đóng; đổi trạng thái case không tự đổi trạng thái công việc.",
       "Việc bị huỷ phân công, chuyển cho người khác, hoặc hồ sơ đã rút/đã có kết quả cuối sẽ tự rời khỏi danh sách của bạn.",
       "Nhãn “Sắp đến hạn” hiện khi còn dưới 2 ngày tới hạn. Việc “Cần làm rõ” được tính vào “Đang làm”, không phải “Hoàn tất”."
     ],
-    updated: "02/10/2026"
+    updated: "02/01/2027"
   },
   "/operations": {
     title: "Tổng quan vận hành",
@@ -729,18 +730,20 @@ export const HELP_GUIDES: Record<string, HelpGuide> = {
       "Tạo cặp: chọn một đợt tuyển và bấm “Lọc” để mở khung “Tạo matching thủ công”, rồi tìm và chọn “Mentor (*)” và “Mentee (*)”.",
       "Bấm “Xem hồ sơ” để đọc nhanh hồ sơ ứng tuyển mà không mất lựa chọn; ghi “Ghi chú nội bộ” nếu cần rồi bấm “Tạo matching”.",
       "Xem khung “Tải mentor trong batch” để biết mỗi mentor đã nhận bao nhiêu mentee so với sức nhận.",
-      "Huỷ cặp: bấm “Hủy match” trên dòng đang đồng hành, ghi lý do (tuỳ chọn), bấm “Xác nhận hủy”. Bấm “Chi tiết” để xem thông tin match."
+      "Huỷ cặp: bấm “Hủy match” trên dòng đang đồng hành, ghi lý do (tuỳ chọn), bấm “Xác nhận hủy”. Bấm “Chi tiết” để xem thông tin match.",
+      "Drop Case: lọc “Trạng thái” = “Đã dừng” để thấy cột Drop Case và hai bộ lọc “Xử lý Drop Case”, “Người phụ trách”. Bấm “Chi tiết” ở một cặp để tạo case, giao người phụ trách, đặt hạn, ghi lần liên hệ và đóng case."
     ],
     notes: [
       "Trên menu: Tuyển Mentor/Mentee → Ghép cặp → Danh sách cặp — bước cuối của tuyển sinh mỗi mùa (trước 06/10/2026 là mục riêng ở menu chính). Từ 03/11/2026 “Ghép cặp” là một nhánh gập mở được như Tuyển Mentor, Tuyển Mentee, gồm: Danh sách cặp, Phân nhóm ngành, Báo cáo, Kết quả ghép cặp.",
       "Xem: Super admin, Admin, Core team, Support team. Tạo và huỷ match: chỉ Super admin, Admin, Core team.",
       "Mentor và mentee phải được duyệt chính thức trong mùa của đợt tuyển. Mỗi mentee chỉ có một mentor đang active; mentor đã đủ sức nhận hiện “FULL” và không chọn được.",
+      "Drop Case (Super admin, Admin, Core team, Support team có quyền vận hành mùa): mỗi cặp đã dừng có tối đa một case, không tự tạo. Giao hoặc đổi người phụ trách thì hệ thống gửi thư báo và việc hiện ở “Công việc của tôi” của họ. Đóng case phải chọn kết quả; chọn “Lý do khác” thì ghi rõ. Mỗi lần liên hệ lưu vào CRM, không tạo thêm case. Case không đổi trạng thái tham gia, Drop hay Rematch.",
       "Huỷ match chuyển cặp sang “Đã dừng”, lịch sử không bị xoá. Muốn đổi mentor cho một mentee: huỷ match cũ trước rồi tạo match mới.",
       "Vòng 1 = mentee được người phỏng vấn nhận ngay tại buổi phỏng vấn, ở mọi đợt (03–04/10, 10–11/10, …). Hệ thống tự gắn nhãn lúc người phỏng vấn nộp phiếu “Có – Tôi muốn nhận”; không ai phải gắn tay.",
       "Cặp tạo bằng “Tạo matching thủ công” hiện “Chưa gắn vòng”.",
       "Vòng 2: mentor tự chọn mentee cùng nhóm ngành — xem hai mục “Phân nhóm ngành” và “Báo cáo” trong nhánh Ghép cặp (tên hai trang là “Vòng 2 · Phân nhóm ngành” và “Vòng 2 · Báo cáo”)."
     ],
-    updated: "03/11/2026"
+    updated: "02/01/2027"
   },
   "/matches/vong-2": {
     title: "Vòng 2 · Phân nhóm ngành",
