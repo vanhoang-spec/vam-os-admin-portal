@@ -4,6 +4,7 @@
  * Case nằm ở bảng drop_cases (một cặp một case); lịch sử liên hệ nằm ở crm_notes theo match_id. Trạng thái
  * case và trạng thái công việc là hai cột riêng; chỗ duy nhất chúng chạm nhau là đóng case → việc hoàn tất.
  */
+import { parseVietnamDateInput } from "@/lib/event-datetime";
 import { MENTORING_ISSUE_OPTIONS, NOI_DUNG_KHAC, isMentoringIssueCode } from "@/lib/mentoring-issue-options";
 
 export type TrangThaiCase = "chua_lien_he" | "dang_xu_ly" | "da_dong";
@@ -64,9 +65,7 @@ export function kiemKetQua(ma: unknown, khac: unknown): { ok: true; ketQua: stri
 export function kiemHan(v: unknown): string | null | undefined {
   const s = String(v ?? "").trim();
   if (!s) return null;
-  if (s.length !== 10) return undefined;
-  const d = new Date(`${s}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s ? s : undefined;
+  return parseVietnamDateInput(s.split("-").reverse().join("/")) === s ? s : undefined;
 }
 
 export type DropCase = {
