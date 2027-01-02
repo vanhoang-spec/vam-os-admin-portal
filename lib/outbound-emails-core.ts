@@ -73,6 +73,7 @@ const KIND_LABELS: Record<string, string> = {
   custom_form_mentor_submission: "Câu trả lời form tùy chỉnh gửi mentor",
   matching_round2_reminder: "Nhắc mentor chọn mentee (Vòng 2)",
   bao_loi_hoi_lai: "Hỏi lại người gửi báo lỗi",
+  drop_case_assigned: "Giao xử lý Drop Case",
   mentee_mentor_intro: "Kết quả Matching — gửi mentee",
   mentor_mentee_package: "Kết quả Matching — gửi mentor",
   cross_group_mentee: "Cross Mentoring — gửi mentee",

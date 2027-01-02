@@ -101,7 +101,9 @@ export type EmailKind =
   | "matching_round2_reminder"
   // Báo lỗi: ban xử lý hỏi lại người gửi một báo lỗi chưa rõ, kèm link mở đúng báo lỗi để trả lời
   // (supabase/migrations/20261027200000_bao_loi.sql).
-  | "bao_loi_hoi_lai";
+  | "bao_loi_hoi_lai"
+  // Drop Case: báo người vừa được giao phụ trách (supabase/migrations/20270102100000_drop_cases.sql).
+  | "drop_case_assigned";
 
 /**
  * Một tệp đi kèm thư.
@@ -2319,6 +2321,41 @@ export function buildBaoLoiHoiLaiEmail(input: { recipientName: string; ma: strin
     "</div>"
   ].join("");
   return { to: "", subject, text, html };
+}
+
+/** Drop Case (VAM00066): báo thành viên ban tổ chức vừa được giao. Không mang lý do Drop — đọc trên VAM OS. */
+export function buildDropCaseAssignedEmail(input: {
+  recipientName: string;
+  mentorName: string;
+  menteeName: string;
+  hanText: string | null;
+  caseUrl: string;
+}): EmailMessage & { to: string } {
+  const name = safeSentence(input.recipientName, "bạn");
+  const mentor = safeSentence(input.mentorName, "chưa rõ");
+  const mentee = safeSentence(input.menteeName, "chưa rõ");
+  const han = input.hanText ? `Hạn xử lý: ${input.hanText}.` : "Chưa đặt hạn xử lý.";
+  const text = [
+    `Chào ${name},`,
+    "",
+    `Bạn vừa được giao phụ trách Drop Case của cặp mentor ${mentor} và mentee ${mentee}. ${han}`,
+    "",
+    `Xem chi tiết và cập nhật kết quả liên hệ (đăng nhập VAM OS): ${input.caseUrl}`,
+    "",
+    "Case này cũng nằm trong mục Công việc của tôi.",
+    "",
+    "Vietnam Alumni Mentoring"
+  ].join("\n");
+  const html = [
+    '<div style="font-family:Segoe UI,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#14352a">',
+    `<p>Chào <strong>${escapeHtml(name)}</strong>,</p>`,
+    `<p>Bạn vừa được giao phụ trách Drop Case của cặp mentor <strong>${escapeHtml(mentor)}</strong> và mentee <strong>${escapeHtml(mentee)}</strong>. ${escapeHtml(han)}</p>`,
+    `<p style="margin:20px 0"><a href="${escapeHtml(input.caseUrl)}" style="background:#16834c;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:6px;display:inline-block;font-weight:600">Mở Drop Case</a></p>`,
+    `<p style="color:#4f6b60;font-size:13px">Cần đăng nhập VAM OS. Case này cũng nằm trong mục Công việc của tôi. Nếu nút trên không bấm được, mở đường dẫn này: ${escapeHtml(input.caseUrl)}</p>`,
+    '<p style="margin:24px 0 0;color:#4f6b60;font-size:13px;line-height:20px">Vietnam Alumni Mentoring</p>',
+    "</div>"
+  ].join("");
+  return { to: "", subject: `Bạn được giao xử lý Drop Case: ${mentor} – ${mentee}`, text, html };
 }
 
 /**

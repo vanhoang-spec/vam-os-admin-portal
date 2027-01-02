@@ -18,6 +18,7 @@ import {
   buildMenteeSessionConfirmedEmail,
   buildMatchingRound2InviteEmail,
   buildBaoLoiHoiLaiEmail,
+  buildDropCaseAssignedEmail,
   buildCustomFormMentorSubmissionEmail,
   buildCustomFormReceiptEmail,
   buildMatchingRound2ReminderEmail,
@@ -61,7 +62,7 @@ import { BTC_EMAIL, HOTLINE_ZALO, bookingUrl as interviewBookingUrl } from "@/li
 import { menteeBookingUrl } from "@/lib/mentee-interview-core";
 import { mentorPickUrl, round2GuidePdfUrl } from "@/lib/matching-round2-link-core";
 import { VONG2_TIMELINE_JPEG_BASE64 } from "@/lib/email-assets/vong-2-timeline";
-import { formatDateTime } from "@/lib/utils";
+import { formatDate, formatDateTime } from "@/lib/utils";
 import { dungThanThuHtml, laMauThietKe } from "@/lib/mail-soan-thao-core";
 import { menteeConfirmUrl } from "@/lib/mentee-exemption-core";
 import { profileLinkUrl } from "@/lib/match-profile-core";
@@ -1497,6 +1498,29 @@ export async function sendBaoLoiHoiLai(input: {
   const replyUrl = `${base}/bao-loi?ticket=${encodeURIComponent(input.ma)}`;
   const built = buildBaoLoiHoiLaiEmail({ recipientName: input.recipientName, ma: input.ma, tieuDe: input.tieuDe, cauHoi: input.cauHoi, replyUrl });
   return deliver("bao_loi_hoi_lai", { ...built, to: input.toEmail }, { table: "bao_loi", id: input.baoLoiId });
+}
+
+/** Drop Case (VAM00066): báo người vừa được giao. Một lần giao một lá; thiếu địa chỉ gốc thì không gửi nút hỏng. */
+export async function sendDropCaseAssigned(input: {
+  toEmail: string;
+  recipientName: string;
+  caseId: string;
+  matchId: string;
+  mentorName: string;
+  menteeName: string;
+  han: string | null;
+  requestOrigin?: string | null;
+}): Promise<SendEmailResult> {
+  const base = resolveEmailBaseUrl(input.requestOrigin);
+  if (!base) return { ok: false, skipped: false, reason: "Chưa biết địa chỉ VAM OS để đặt link trong thư." };
+  const built = buildDropCaseAssignedEmail({
+    recipientName: input.recipientName,
+    mentorName: input.mentorName,
+    menteeName: input.menteeName,
+    hanText: input.han ? formatDate(input.han) : null,
+    caseUrl: `${base}/matches/${input.matchId}`
+  });
+  return deliver("drop_case_assigned", { ...built, to: input.toEmail }, { table: "drop_cases", id: input.caseId });
 }
 
 /** Thư xác nhận ca phỏng vấn của mentee — sau khi đặt, và sau khi đổi. */

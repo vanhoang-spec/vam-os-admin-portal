@@ -686,6 +686,14 @@ export function canHandleMentoringIssues(role?: string | null) {
 }
 
 /**
+ * Drop Case (VAM00066, chủ chốt 02/01/2027): tạo, phân công, cập nhật và đóng case của một cặp đã dừng, và nhận
+ * case. Support team làm được như Core team. Người gọi còn phải vận hành được mùa của cặp — kiểm ở lib/drop-cases.ts.
+ */
+export function canHandleDropCase(role?: string | null) {
+  return ["super_admin", "admin", "core_team", "support_team"].includes(role || "");
+}
+
+/**
  * Xuất Excel hồ sơ + phiếu đánh giá của mentee phỏng vấn trực tiếp (VAM00023). Một file chứa họ tên, email,
  * SĐT, MSSV, câu trả lời đơn và nhận xét của nhiều người, nên HẸP hơn quyền xem màn hình phỏng vấn (Support
  * và mentor xem được màn hình nhưng không tải được): chỉ nhóm được xem mọi phiếu, cùng canAssignReview. Người

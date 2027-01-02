@@ -13,6 +13,9 @@ import { canBrowseParticipants } from "@/lib/read-access";
 import { issueConViec } from "@/lib/mentoring-issues";
 import { buildMyWorkIssueItems } from "@/lib/my-work-issues";
 import { MyWorkIssuesCard } from "@/components/my-work-issues-card";
+import { MyWorkDropCasesCard } from "@/components/my-work-drop-cases-card";
+import { viecDropCaseCuaToi } from "@/lib/drop-cases";
+import { vietnamDateKey } from "@/lib/utils";
 
 /**
  * CÔNG VIỆC CỦA TÔI — the personal recruitment work inbox.
@@ -37,6 +40,8 @@ import { MyWorkIssuesCard } from "@/components/my-work-issues-card";
  * NGUỒN THỨ HAI (16/12/2026): báo cáo Mentoring issue còn Mới / Đang xử lý, đọc thẳng từ bảng gốc
  * (lib/my-work-issues.ts). Không giao riêng ai: mọi người xử lý cùng thấy. Support team vào được trang
  * này chỉ vì nguồn này — phần phân công tuyển chọn của họ vẫn là việc giao cho chính tài khoản đó.
+ *
+ * NGUỒN THỨ BA (VAM00066): Drop Case giao cho CHÍNH người xem, đọc thẳng từ bảng drop_cases.
  */
 export const dynamic = "force-dynamic";
 
@@ -48,7 +53,9 @@ export default async function MyWorkPage() {
   // issueConViec tự kiểm quyền: vai trò không xử lý issue (Reviewer) nhận danh sách rỗng.
   const issuesResult = await issueConViec();
   const issueCard = <MyWorkIssuesCard items={buildMyWorkIssueItems(issuesResult.ok ? issuesResult.value : [])} />;
-  const issueError = issuesResult.ok ? null : issuesResult.error;
+  const dropCases = await viecDropCaseCuaToi();
+  const dropCaseCard = <MyWorkDropCasesCard items={dropCases.rows} homNay={vietnamDateKey(new Date()) ?? ""} />;
+  const issueError = (issuesResult.ok ? null : issuesResult.error) ?? dropCases.error;
 
   const scopeContext = await getAdminScopeContext();
   if (scopeContext.scopeError) {
@@ -58,6 +65,7 @@ export default async function MyWorkPage() {
         <ErrorBox message={scopeContext.scopeError} />
         <ErrorBox message={issueError} />
         {issueCard}
+        {dropCaseCard}
       </>
     );
   }
@@ -111,6 +119,7 @@ export default async function MyWorkPage() {
       <CanDocBaoLoi />
       <ErrorBox message={reviewsResult.error ?? applicationsResult.error ?? issueError} />
       {issueCard}
+      {dropCaseCard}
       <MyWorkClient items={items} />
     </>
   );
